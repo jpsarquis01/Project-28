@@ -1,0 +1,179 @@
+"""Layers 2 and 3: context, merging and overlap suppression, plus the simple rule.
+
+Both methods get the same moments from ``detect`` and must return the same
+number of clips, so the only differences are the parts being graded.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .detect import Moment
+
+LEAD_CHANGE_X = 1.5
+CLOSE_LATE_X = 1.5
+LATE_S = 30.0
+MERGE_GAP_S = 2.0
+MAX_CLIP_S = 14.0
+
+
+@dataclass
+class Pick:
+    rank: int
+    start: float
+    end: float
+    score: float
+    player: str
+    title: str
+    reasons: list[str]
+    members: list[Moment] = field(default_factory=list)
+
+    @property
+    def anchor(self) -> float:
+        return max(m.t for m in self.members)
+
+
+# --------------------------------------------------------------------------- simple rule
+
+def simple_rule(moments: list[Moment], n: int = 5) -> list[Pick]:
+    """Always take the highest raw-point events. No context, no merging, no suppression."""
+    ranked = sorted(moments, key=lambda m: (-m.points, m.t))[:n]
+    return [
+        Pick(i + 1, m.start, m.end, m.points, m.player, m.label(),
+             [f"raw points {m.points:g}"], [m])
+        for i, m in enumerate(ranked)
+    ]
+
+
+# --------------------------------------------------------------------------- our method
+
+def _leader(scores: dict) -> str | None:
+    best = max(scores.values())
+    top = [p for p, s in scores.items() if s == best]
+    return top[0] if len(top) == 1 else None
+
+
+def context_score(m: Moment, duration: float) -> tuple[float, list[str]]:
+    score, why = m.points, [f"base {m.points:g} ({', '.join(m.tags)})"]
+    scores = m.detail.get("scores")
+    if m.kind in ("kill", "triple_kill") and scores:
+        n_kills = 3 if m.kind == "triple_kill" else 1
+        before = dict(scores)
+        before[m.player] -= n_kills
+        if _leader(scores) == m.player and _leader(before) != m.player:
+            score *= LEAD_CHANGE_X
+            why.append(f"takes the lead x{LEAD_CHANGE_X:g}")
+        top2 = sorted(scores.values(), reverse=True)[:2]
+        if m.t >= duration - LATE_S and top2[0] - top2[1] <= 1:
+            score *= CLOSE_LATE_X
+            why.append(f"close race, last {LATE_S:g}s x{CLOSE_LATE_X:g}")
+    return score, why
+
+
+@dataclass
+class Cluster:
+    members: list[tuple[Moment, float, list[str]]]
+
+    @property
+    def start(self):
+        return min(m.start for m, _, _ in self.members)
+
+    @property
+    def end(self):
+        return max(m.end for m, _, _ in self.members)
+
+    @property
+    def best(self):
+        return max(self.members, key=lambda x: x[1])
+
+    @property
+    def score(self) -> float:
+        # The best moment, plus half of the second best. Only the runner-up counts,
+        # so a long messy brawl can't outscore one clean trick shot by sheer size.
+        scores = sorted((s for _, s, _ in self.members), reverse=True)
+        return scores[0] + (0.5 * scores[1] if len(scores) > 1 else 0.0)
+
+
+def merge(scored: list[tuple[Moment, float, list[str]]]) -> list[Cluster]:
+    """Moments under 2 s apart become one clip (a shot, a save, a rebound...)."""
+    clusters: list[Cluster] = []
+    for item in sorted(scored, key=lambda x: x[0].t):
+        m = item[0]
+        if clusters:
+            c = clusters[-1]
+            last_t = max(x[0].t for x in c.members)
+            if m.t - last_t < MERGE_GAP_S and max(c.end, m.end) - min(c.start, m.start) <= MAX_CLIP_S:
+                c.members.append(item)
+                continue
+        clusters.append(Cluster([item]))
+    return clusters
+
+
+def _visible(m: Moment, start: float, end: float) -> bool:
+    """True if a viewer of the clip [start, end] sees the whole moment happen."""
+    return m.detail.get("first_t", m.t) >= start and m.t <= end
+
+
+def our_method(moments: list[Moment], duration: float, n: int = 5):
+    """Score each candidate clip by what a viewer would actually see in it.
+
+    1. Context: each moment gets lead-change and close-and-late multipliers.
+    2. Merge: moments under 2 s apart form one candidate clip.
+    3. A clip's score is its best fully visible moment plus half of the
+       runner-up, so a clip that happens to contain a triple kill gets credit
+       for it even if the triple kill started a different cluster.
+    4. Greedy pick with overlap suppression: take the best clip, drop every
+       other candidate that overlaps it, repeat.
+    """
+    scored = [(m, *context_score(m, duration)) for m in moments]
+    clusters = merge(scored)
+
+    def contents(c: Cluster):
+        inside = [x for x in scored if _visible(x[0], c.start, c.end)]
+        return sorted(inside, key=lambda x: -x[1])
+
+    def clip_score(inside) -> float:
+        if not inside:
+            return 0.0
+        return inside[0][1] + (0.5 * inside[1][1] if len(inside) > 1 else 0.0)
+
+    pool = [(c, contents(c)) for c in clusters]
+    pool = [(c, ins, clip_score(ins)) for c, ins in pool if ins]
+    picks: list[Pick] = []
+    suppressed: list[dict] = []
+
+    while pool and len(picks) < n:
+        players_so_far = {p.player for p in picks}
+        # ties: prefer a player not featured yet, then the earlier clip
+        pool.sort(key=lambda x: (-x[2], x[1][0][0].player in players_so_far, x[0].start))
+        c, inside, score = pool.pop(0)
+        best_m, _, best_why = inside[0]
+        reasons = list(best_why)
+        if len(inside) > 1:
+            runner = inside[1]
+            reasons.append(f"also shows {runner[0].label()} (+half of {runner[1]:g})")
+        title = best_m.label()
+        extra = len(inside) - 1
+        if extra:
+            title += f" (+{extra} more moment{'s' if extra > 1 else ''})"
+        pick = Pick(len(picks) + 1, c.start, c.end, round(score, 2), best_m.player, title,
+                    reasons, [x[0] for x in inside])
+        picks.append(pick)
+
+        keep = []
+        for other in pool:
+            oc, oin, oscore = other
+            if oc.start < c.end and oc.end > c.start:
+                top = oin[0][0]
+                shown = any(_visible(top, p.start, p.end) for p in picks)
+                if not shown and all(s["t"] != top.t or s["title"] != top.label()
+                                      for s in suppressed):
+                    suppressed.append({
+                        "t": top.t, "title": top.label(), "score": round(oscore, 2),
+                        "reason": f"overlaps pick #{pick.rank} ({pick.title})",
+                    })
+            else:
+                keep.append(other)
+        pool = keep
+
+    return picks, suppressed
