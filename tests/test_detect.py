@@ -1,14 +1,15 @@
 from replay_highlights.detect import detect, net_turn
 
 
-def inputs_for(player, aims, t0=0.0, scoped=False):
+def inputs_for(player, yaws, t0=0.0):
     return [{"t": round(t0 + i / 30, 4), "player": player, "alive": True, "keys": "",
-             "aim_deg": a, "scoped": scoped, "fire": False} for i, a in enumerate(aims)]
+             "yaw_deg": a, "pitch_deg": 0.0, "fire": False, "jump": False}
+            for i, a in enumerate(yaws)]
 
 
-def kill(t, player="red", victim="blue", distance=100.0, streak=0, scores=None):
-    return {"t": t, "type": "kill", "player": player, "victim": victim, "weapon": "sniper",
-            "distance": distance, "victim_streak": streak,
+def kill(t, player="red", victim="blue", distance=10.0, streak=0, headshot=False, scores=None):
+    return {"t": t, "type": "kill", "player": player, "victim": victim, "weapon": "blaster",
+            "headshot": headshot, "distance": distance, "victim_streak": streak,
             "scores": scores or {"red": 1, "blue": 0, "green": 0, "yellow": 0}}
 
 
@@ -23,31 +24,52 @@ def test_wiggle_cancels_out():
 
 def test_spin_kill_is_caught():
     # 30 ticks (1 s) turning 14 deg per tick = 406 deg one way
-    aims = [(i * 14) % 360 for i in range(31)]
-    moments = detect(inputs_for("red", aims), [kill(1.0)])
+    yaws = [(i * 14) % 360 for i in range(31)]
+    moments = detect(inputs_for("red", yaws), [kill(1.0)])
     assert "spin360" in moments[0].tags
     assert moments[0].points == 5  # kill 1 + spin 4
 
 
 def test_wiggle_kill_is_not_a_spin():
-    aims = [(0 if i % 2 else 60) for i in range(31)]
-    moments = detect(inputs_for("red", aims), [kill(1.0)])
+    yaws = [(0 if i % 2 else 60) for i in range(31)]
+    moments = detect(inputs_for("red", yaws), [kill(1.0)])
     assert "spin360" not in moments[0].tags
 
 
 def test_slow_spin_over_two_seconds_does_not_count():
-    aims = [(i * 7) % 360 for i in range(61)]  # 420 deg, but over 2 s
-    moments = detect(inputs_for("red", aims), [kill(2.0)])
+    yaws = [(i * 7) % 360 for i in range(61)]  # 420 deg, but over 2 s
+    moments = detect(inputs_for("red", yaws), [kill(2.0)])
     assert "spin360" not in moments[0].tags
 
 
-def test_noscope_needs_scope_off_and_range():
-    far = detect(inputs_for("red", [0] * 31), [kill(1.0, distance=350)])
-    near = detect(inputs_for("red", [0] * 31), [kill(1.0, distance=120)])
-    scoped = detect(inputs_for("red", [0] * 31, scoped=True), [kill(1.0, distance=350)])
-    assert "noscope" in far[0].tags
-    assert "noscope" not in near[0].tags
-    assert "noscope" not in scoped[0].tags
+def test_headshot_adds_a_point():
+    m = detect(inputs_for("red", [0] * 31), [kill(1.0, headshot=True)])[0]
+    assert "headshot" in m.tags and m.points == 2
+
+
+def test_long_flick_needs_range_and_a_snap():
+    snap = [0] * 25 + [0, 10, 20, 30, 40, 50]          # 50 deg in the last 0.2 s
+    far = detect(inputs_for("red", snap), [kill(1.0, distance=25)])
+    near = detect(inputs_for("red", snap), [kill(1.0, distance=8)])
+    steady = detect(inputs_for("red", [0] * 31), [kill(1.0, distance=25)])
+    assert "flick" in far[0].tags
+    assert "flick" not in near[0].tags
+    assert "flick" not in steady[0].tags
+
+
+def test_low_health_kill_uses_hit_events():
+    events = [{"t": 0.5, "type": "hit", "player": "blue", "target": "red", "headshot": False,
+               "hp_left": 25}, kill(1.0)]
+    m = [m for m in detect(inputs_for("red", [0] * 31), events) if m.kind == "kill"][0]
+    assert "low_hp" in m.tags
+
+
+def test_respawn_resets_health():
+    events = [{"t": 0.2, "type": "hit", "player": "blue", "target": "red", "headshot": False,
+               "hp_left": 25},
+              {"t": 0.5, "type": "respawn", "player": "red"}, kill(1.0)]
+    m = [m for m in detect(inputs_for("red", [0] * 31), events) if m.kind == "kill"][0]
+    assert "low_hp" not in m.tags
 
 
 def test_triple_kill_inside_two_seconds():
@@ -58,10 +80,15 @@ def test_triple_kill_inside_two_seconds():
     assert triples[0].start == 0.0 and triples[0].end == 2.9 + 3.0
 
 
+def test_two_quick_kills_make_a_double():
+    moments = detect(inputs_for("red", [0] * 100), [kill(1.0), kill(2.5)])
+    assert [m.kind for m in moments if m.kind != "kill"] == ["double_kill"]
+
+
 def test_three_kills_too_slow_is_not_a_triple():
-    events = [kill(1.0), kill(2.0), kill(3.5)]
-    moments = detect(inputs_for("red", [0] * 120), events)
-    assert not [m for m in moments if m.kind == "triple_kill"]
+    events = [kill(1.0), kill(3.5), kill(6.0)]
+    moments = detect(inputs_for("red", [0] * 200), events)
+    assert not [m for m in moments if m.kind in ("triple_kill", "double_kill")]
 
 
 def test_shutdown_bonus():

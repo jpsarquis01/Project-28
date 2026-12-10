@@ -15,6 +15,8 @@ CLOSE_LATE_X = 1.5
 LATE_S = 30.0
 MERGE_GAP_S = 2.0
 MAX_CLIP_S = 14.0
+MIN_LEAD_S = 2.5     # a trimmed clip still needs this much lead-in before its moment
+MIN_TAIL_S = 1.5
 
 
 @dataclass
@@ -122,14 +124,15 @@ def our_method(moments: list[Moment], duration: float, n: int = 5):
     3. A clip's score is its best fully visible moment plus half of the
        runner-up, so a clip that happens to contain a triple kill gets credit
        for it even if the triple kill started a different cluster.
-    4. Greedy pick with overlap suppression: take the best clip, drop every
-       other candidate that overlaps it, repeat.
+    4. Greedy pick with overlap suppression: take the best clip; any other
+       candidate that overlaps it is trimmed if its moment still has 2.5 s of
+       lead-in without the overlap, otherwise dropped. Repeat.
     """
     scored = [(m, *context_score(m, duration)) for m in moments]
     clusters = merge(scored)
 
-    def contents(c: Cluster):
-        inside = [x for x in scored if _visible(x[0], c.start, c.end)]
+    def contents(start: float, end: float):
+        inside = [x for x in scored if _visible(x[0], start, end)]
         return sorted(inside, key=lambda x: -x[1])
 
     def clip_score(inside) -> float:
@@ -137,18 +140,24 @@ def our_method(moments: list[Moment], duration: float, n: int = 5):
             return 0.0
         return inside[0][1] + (0.5 * inside[1][1] if len(inside) > 1 else 0.0)
 
-    pool = [(c, contents(c)) for c in clusters]
-    pool = [(c, ins, clip_score(ins)) for c, ins in pool if ins]
+    pool = []
+    for c in clusters:
+        inside = contents(c.start, c.end)
+        if inside:
+            pool.append({"start": c.start, "end": c.end, "inside": inside, "score": clip_score(inside)})
     picks: list[Pick] = []
     suppressed: list[dict] = []
 
     while pool and len(picks) < n:
         players_so_far = {p.player for p in picks}
         # ties: prefer a player not featured yet, then the earlier clip
-        pool.sort(key=lambda x: (-x[2], x[1][0][0].player in players_so_far, x[0].start))
-        c, inside, score = pool.pop(0)
+        pool.sort(key=lambda x: (-x["score"], x["inside"][0][0].player in players_so_far, x["start"]))
+        c = pool.pop(0)
+        inside, score = c["inside"], c["score"]
         best_m, _, best_why = inside[0]
         reasons = list(best_why)
+        if c.get("trimmed"):
+            reasons.append("trimmed to avoid repeating footage")
         if len(inside) > 1:
             runner = inside[1]
             reasons.append(f"also shows {runner[0].label()} (+half of {runner[1]:g})")
@@ -156,24 +165,37 @@ def our_method(moments: list[Moment], duration: float, n: int = 5):
         extra = len(inside) - 1
         if extra:
             title += f" (+{extra} more moment{'s' if extra > 1 else ''})"
-        pick = Pick(len(picks) + 1, c.start, c.end, round(score, 2), best_m.player, title,
+        pick = Pick(len(picks) + 1, c["start"], c["end"], round(score, 2), best_m.player, title,
                     reasons, [x[0] for x in inside])
         picks.append(pick)
 
         keep = []
-        for other in pool:
-            oc, oin, oscore = other
-            if oc.start < c.end and oc.end > c.start:
-                top = oin[0][0]
-                shown = any(_visible(top, p.start, p.end) for p in picks)
-                if not shown and all(s["t"] != top.t or s["title"] != top.label()
-                                      for s in suppressed):
-                    suppressed.append({
-                        "t": top.t, "title": top.label(), "score": round(oscore, 2),
-                        "reason": f"overlaps pick #{pick.rank} ({pick.title})",
-                    })
-            else:
-                keep.append(other)
+        for o in pool:
+            if not (o["start"] < pick.end and o["end"] > pick.start):
+                keep.append(o)
+                continue
+            top = o["inside"][0][0]
+            if any(_visible(top, p.start, p.end) for p in picks):
+                continue  # already on screen in a pick
+            # Overlap is only a little? Trim instead of dropping, if the key
+            # moment still gets enough lead-in (or follow-through) on its own.
+            first = top.detail.get("first_t", top.t)
+            trimmed = None
+            if first - pick.end >= MIN_LEAD_S:
+                trimmed = (pick.end, o["end"])
+            elif pick.start - top.t >= MIN_TAIL_S:
+                trimmed = (o["start"], pick.start)
+            if trimmed:
+                ins = contents(*trimmed)
+                if ins and ins[0][0] is top:
+                    keep.append({"start": trimmed[0], "end": trimmed[1], "inside": ins,
+                                 "score": clip_score(ins), "trimmed": True})
+                    continue
+            if all(s["t"] != top.t or s["title"] != top.label() for s in suppressed):
+                suppressed.append({
+                    "t": top.t, "title": top.label(), "score": round(o["score"], 2),
+                    "reason": f"overlaps pick #{pick.rank} ({pick.title})",
+                })
         pool = keep
 
     return picks, suppressed

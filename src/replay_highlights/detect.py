@@ -9,13 +9,16 @@ Points (the professor's numbers where he gave them):
 Move                  Points  How it's detected
 ====================  ======  ==============================================
 kill                  1       a kill event
-no-scope kill         +2      sniper kill from 300 px or more while the killer's
-                              ``scoped`` input is off (close no-scopes are routine)
-360 spin kill         +4      aim turned >= 360 deg one way in the 1 s before the
+headshot              +1      the kill event says the last hit was to the head
+360 spin kill         +4      yaw turned >= 360 deg one way in the 1 s before the
                               kill (so a spin kill is worth 1 + 4 = 5)
-triple kill           5       same player, 3 kills within 2 s
+long flick            +2      kill from 18 m or more, after the aim snapped 40 deg
+                              or more in the 0.3 s before it
+low-health kill       +2      the killer had 25 HP or less (tracked from hit events)
 shutdown              +2      the victim had a streak of 3 or more kills
-near miss             1       a shot passes within 14 px of a player
+double kill           2       same player, 2 kills within 2 s
+triple kill           5       same player, 3 kills within 2 s
+near miss             1       a shot passes within 45 cm of a head
 ====================  ======  ==============================================
 """
 
@@ -27,12 +30,16 @@ from dataclasses import dataclass, field
 
 SPIN_WINDOW_S = 1.0
 SPIN_DEG = 360.0
-NOSCOPE_MIN_PX = 300.0
+FLICK_MIN_M, FLICK_DEG, FLICK_WINDOW_S = 18.0, 40.0, 0.3
+LOW_HP = 25
 MULTI_WINDOW_S = 2.0
 
 POINTS = {
     "kill": 1.0,
-    "noscope": 2.0,
+    "headshot": 1.0,
+    "flick": 2.0,
+    "low_hp": 2.0,
+    "double_kill": 2.0,
     "spin360": 4.0,
     "triple_kill": 5.0,
     "shutdown": 2.0,
@@ -43,6 +50,7 @@ POINTS = {
 PAD = {
     "kill": (6.0, 3.0),
     "triple_kill": (4.0, 3.0),
+    "double_kill": (4.0, 3.0),
     "near_miss": (4.0, 2.0),
 }
 
@@ -60,15 +68,16 @@ class Moment:
 
     def label(self) -> str:
         nice = {
-            "spin360": "360 spin", "noscope": "no-scope", "shutdown": "shutdown",
+            "spin360": "360 spin", "headshot": "headshot", "flick": "long flick",
+            "low_hp": "low-health", "shutdown": "shutdown", "double_kill": "double kill",
             "triple_kill": "triple kill", "near_miss": "near miss", "kill": "kill",
         }
         if self.kind == "kill":
             words = [nice[t] for t in self.tags if t != "kill"]
             core = " ".join(words + ["kill"]) if words else "kill"
             return f"{self.player.upper()} {core} on {self.detail['victim'].upper()}"
-        if self.kind == "triple_kill":
-            return f"{self.player.upper()} triple kill"
+        if self.kind in ("triple_kill", "double_kill"):
+            return f"{self.player.upper()} {nice[self.kind]}"
         return f"{self.detail['target'].upper()} survives a near miss from {self.player.upper()}"
 
 
@@ -101,31 +110,46 @@ def net_turn(aims: list[float]) -> float:
 
 def is_spin(idx: InputIndex, player: str, t: float) -> tuple[bool, float]:
     rows = idx.window(player, t - SPIN_WINDOW_S, t)
-    turn = net_turn([r["aim_deg"] for r in rows if r["alive"]])
+    turn = net_turn([r["yaw_deg"] for r in rows if r["alive"]])
     return abs(turn) >= SPIN_DEG, turn
+
+
+def flick_deg(idx: InputIndex, player: str, t: float) -> float:
+    rows = idx.window(player, t - FLICK_WINDOW_S, t)
+    return abs(net_turn([r["yaw_deg"] for r in rows if r["alive"]]))
 
 
 def detect(inputs: list[dict], events: list[dict]) -> list[Moment]:
     idx = InputIndex(inputs)
     moments: list[Moment] = []
     kills_by_player: dict[str, list[dict]] = defaultdict(list)
+    hp: dict[str, int] = defaultdict(lambda: 100)
 
     for e in events:
+        if e["type"] == "respawn":
+            hp[e["player"]] = 100
+        elif e["type"] == "hit":
+            hp[e["target"]] = e["hp_left"]
         if e["type"] == "kill":
             tags, pts = ["kill"], POINTS["kill"]
-            detail = {"victim": e["victim"], "distance": e["distance"], "scores": e["scores"]}
-
-            row = idx.at(e["player"], e["t"])
-            if (e["weapon"] == "sniper" and row is not None and not row["scoped"]
-                    and e["distance"] >= NOSCOPE_MIN_PX):
-                tags.append("noscope")
-                pts += POINTS["noscope"]
+            detail = {"victim": e["victim"], "distance": e["distance"], "scores": e["scores"],
+                      "killer_hp": hp[e["player"]]}
+            if e.get("headshot"):
+                tags.append("headshot")
+                pts += POINTS["headshot"]
 
             spun, turn = is_spin(idx, e["player"], e["t"])
             detail["turn_deg"] = round(turn, 1)
             if spun:
                 tags.append("spin360")
                 pts += POINTS["spin360"]
+            elif e["distance"] >= FLICK_MIN_M and flick_deg(idx, e["player"], e["t"]) >= FLICK_DEG:
+                tags.append("flick")
+                pts += POINTS["flick"]
+
+            if hp[e["player"]] <= LOW_HP:
+                tags.append("low_hp")
+                pts += POINTS["low_hp"]
 
             if e.get("victim_streak", 0) >= 3:
                 tags.append("shutdown")
@@ -138,21 +162,24 @@ def detect(inputs: list[dict], events: list[dict]) -> list[Moment]:
         elif e["type"] == "near_miss":
             moments.append(Moment("near_miss", e["t"], e["player"], POINTS["near_miss"],
                                   ["near_miss"], detail={"target": e["target"],
-                                                         "miss_px": e["miss_px"]}))
+                                                         "miss_m": e.get("miss_m")}))
 
-    # triple kills: every run of 3 kills by one player inside 2 s (non-overlapping runs)
+    # multi-kills: a triple if 3 kills fit in 2 s, else a double if 2 do
     for player, ks in kills_by_player.items():
         i = 0
-        while i + 2 < len(ks):
-            if ks[i + 2]["t"] - ks[i]["t"] <= MULTI_WINDOW_S:
-                run = ks[i:i + 3]
-                moments.append(Moment(
-                    "triple_kill", run[-1]["t"], player, POINTS["triple_kill"], ["triple_kill"],
-                    detail={"first_t": run[0]["t"], "victims": [k["victim"] for k in run],
-                            "scores": run[-1]["scores"]}))
-                i += 3
+        while i + 1 < len(ks):
+            if i + 2 < len(ks) and ks[i + 2]["t"] - ks[i]["t"] <= MULTI_WINDOW_S:
+                run, kind = ks[i:i + 3], "triple_kill"
+            elif ks[i + 1]["t"] - ks[i]["t"] <= MULTI_WINDOW_S:
+                run, kind = ks[i:i + 2], "double_kill"
             else:
                 i += 1
+                continue
+            moments.append(Moment(
+                kind, run[-1]["t"], player, POINTS[kind], [kind],
+                detail={"first_t": run[0]["t"], "victims": [k["victim"] for k in run],
+                        "scores": run[-1]["scores"]}))
+            i += len(run)
 
     for m in moments:
         before, after = PAD[m.kind]

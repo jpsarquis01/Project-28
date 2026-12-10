@@ -1,42 +1,124 @@
-"""Cut replay clips out of the match video, one per pick, with a caption bar."""
+"""Turn picks into killcam replay clips.
+
+For each pick we write a small camera script (``spec``) and hand it, with the
+match's demo file, to the three.js renderer:
+
+1. the lead-in, through the eyes of the player who made the play
+2. slow motion around the key moment (0.3x)
+3. back to full speed for the follow-through
+4. the key moment again in third person, circling the player (so a 360 jump
+   spin is visible from outside)
+
+Then a synthesized sound track is laid on the same clock and muxed in.
+Both methods' picks get exactly the same treatment, so the comparison is fair.
+"""
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
-from .render import caption_bar
 from .select import Pick
+from .sound import build_track
 
-ACCENT = {"ours": (240, 200, 80), "simple": (150, 155, 168)}
+RENDERER = Path(__file__).resolve().parents[2] / "renderer"
+LEAD_IN_S = 4.0
+SLOW_BEFORE, SLOW_AFTER, SLOW_RATE = 0.5, 0.35, 0.3
+FOLLOW_S = 0.8
+REPLAY_BEFORE, REPLAY_AFTER, REPLAY_RATE = 0.9, 0.5, 0.5
+
+ACCENT = {"ours": "#ffd34d", "simple": "#9aa3b5"}
 
 
 def mmss(t: float) -> str:
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
-def cut_clips(video: Path, picks: list[Pick], method: str, out_dir: Path) -> list[Path]:
-    out_dir.mkdir(parents=True, exist_ok=True)
+def key_moment(p: Pick):
+    """The moment the clip is about: the best-scoring one (picks list it first)."""
+    return p.members[0]
+
+
+def camera_player(m) -> str:
+    # a near miss is seen through the eyes of the player who almost died
+    return m.detail["target"] if m.kind == "near_miss" else m.player
+
+
+def alive_since(demo: dict, player: str, t: float) -> float:
+    """When the player last (re)spawned before t, so a killcam never opens on a corpse."""
+    k = [p["name"] for p in demo["players"]].index(player)
+    frames, rate = demo["frames"], demo["tick_rate"]
+    i = min(len(frames) - 1, int(t * rate))
+    while i > 0 and frames[i - 1]["p"][k][5] == 1:
+        i -= 1
+    return frames[i]["t"]
+
+
+def clip_spec(p: Pick, method: str, demo: dict, width=1280, height=720, fps=30) -> dict:
+    duration = demo["duration"]
+    m = key_moment(p)
+    key = m.t
+    first = m.detail.get("first_t", key)
+    who = camera_player(m)
+    start = max(0.0, first - LEAD_IN_S, alive_since(demo, who, first) + 0.3)
+    s0, s1 = max(start, key - SLOW_BEFORE), min(duration, key + SLOW_AFTER)
+    f1 = min(duration, s1 + FOLLOW_S)
+    r0, r1 = max(0.0, key - REPLAY_BEFORE), min(duration, key + REPLAY_AFTER)
+    name = "OUR METHOD" if method == "ours" else "SIMPLE RULE"
+    opts = {"caption": f"#{p.rank}  {p.title}", "accent": ACCENT[method],
+            "tag": f"{name}  |  {mmss(p.start)}-{mmss(p.end)}  |  score {p.score:g}"}
+    segs = []
+    if s0 > start:
+        segs.append({"t0": start, "t1": s0, "rate": 1, "camera": {"mode": "pov", "player": who}})
+    segs.append({"t0": s0, "t1": s1, "rate": SLOW_RATE, "camera": {"mode": "pov", "player": who},
+                 "opts": {"slowmo": True}})
+    if f1 > s1:
+        segs.append({"t0": s1, "t1": f1, "rate": 1, "camera": {"mode": "pov", "player": who}})
+    # the key moment once more, from outside, circling the player who made it
+    segs.append({"t0": r0, "t1": r1, "rate": REPLAY_RATE,
+                 "camera": {"mode": "orbit", "player": m.player, "dist": 3.6, "speed": 1.6,
+                            "angle0": 2.4},
+                 "opts": {"slowmo": True, "replay": True}})
+    return {"width": width, "height": height, "fps": fps, "opts": opts, "segments": segs,
+            "pov": who}
+
+
+def _node_env() -> dict:
+    env = dict(os.environ)
+    if "NODE_PATH" not in env:
+        root = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()
+        env["NODE_PATH"] = root
+    return env
+
+
+def render_clip(demo_path: Path, demo: dict, events: list[dict], spec: dict, out: Path) -> Path:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    spec_path = out.with_suffix(".spec.json")
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    silent = out.with_suffix(".silent.mp4")
+    subprocess.run(["node", str(RENDERER / "render.mjs"), str(Path(demo_path).resolve()),
+                    str(spec_path.resolve()), str(silent.resolve())],
+                   check=True, env=_node_env(), cwd=RENDERER)
+    tl = json.loads(Path(str(silent) + ".timeline.json").read_text())
+    wav = out.with_suffix(".wav")
+    build_track(tl["t"], tl["fps"], demo, events, spec["pov"], wav)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(silent), "-i", str(wav),
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", str(out)], check=True)
+    for f in (silent, wav, Path(str(silent) + ".timeline.json"), spec_path):
+        f.unlink(missing_ok=True)
+    return out
+
+
+def cut_clips(demo_path: Path, demo: dict, events: list[dict], picks: list[Pick], method: str,
+              out_dir: Path, width=1280, height=720) -> list[Path]:
+    if shutil.which("node") is None:
+        raise RuntimeError("node is needed to render clips (see README)")
     paths = []
-    with tempfile.TemporaryDirectory() as tmp:
-        for p in picks:
-            bar = Path(tmp) / f"{method}_{p.rank}.png"
-            name = "our method" if method == "ours" else "simple rule"
-            caption_bar(
-                [f"#{p.rank}  {p.title}",
-                 f"{name}  |  {mmss(p.start)} to {mmss(p.end)}  |  score {p.score:g}",
-                 "; ".join(p.reasons)[:130]],
-                bar, ACCENT[method])
-            out = out_dir / f"{method}_{p.rank:02d}.mp4"
-            cmd = [
-                "ffmpeg", "-y", "-loglevel", "error",
-                "-ss", f"{p.start:.3f}", "-t", f"{p.end - p.start:.3f}", "-i", str(video),
-                "-i", str(bar),
-                "-filter_complex", "[0:v][1:v]overlay=0:H-h",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-                str(out),
-            ]
-            subprocess.run(cmd, check=True)
-            paths.append(out)
+    for p in picks:
+        spec = clip_spec(p, method, demo, width, height)
+        paths.append(render_clip(demo_path, demo, events, spec, out_dir / f"{method}_{p.rank:02d}.mp4"))
+        print(f"  {method} #{p.rank}: {paths[-1]}")
     return paths

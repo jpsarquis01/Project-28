@@ -5,23 +5,22 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import json
+
 from .clips import cut_clips
 from .compare import write_report
 from .detect import detect
-from .game import simulate
+from .fps import simulate
 from .logs import read_jsonl, write_jsonl
-from .render import render_video
 from .select import our_method, simple_rule
 
 
-def cmd_play(seed: int, duration: float, out: Path, video: bool) -> None:
+def cmd_play(seed: int, duration: float, out: Path) -> None:
     match = simulate(seed, duration)
     write_jsonl(match.inputs, out / "inputs.jsonl")
     write_jsonl(match.events, out / "events.jsonl")
-    print(f"logged {len(match.inputs)} input rows and {len(match.events)} events")
-    if video:
-        render_video(match.snapshots, out / "match.mp4")
-        print(f"wrote {out / 'match.mp4'}")
+    (out / "demo.json").write_text(json.dumps(match.demo(), separators=(",", ":")), encoding="utf-8")
+    print(f"logged {len(match.inputs)} input rows and {len(match.events)} events; demo: {out / 'demo.json'}")
 
 
 def cmd_pick(out: Path, n: int, clips: bool, seed: int) -> None:
@@ -34,21 +33,22 @@ def cmd_pick(out: Path, n: int, clips: bool, seed: int) -> None:
     report = write_report(simple, ours, suppressed, out, seed)
     print(f"{len(moments)} moments detected; report: {report}")
     if clips:
-        video = out / "match.mp4"
-        cut_clips(video, simple, "simple", out / "clips")
-        cut_clips(video, ours, "ours", out / "clips")
+        demo_path = out / "demo.json"
+        demo = json.loads(demo_path.read_text(encoding="utf-8"))
+        cut_clips(demo_path, demo, events, ours, "ours", out / "clips")
+        cut_clips(demo_path, demo, events, simple, "simple", out / "clips")
         print(f"wrote {2 * n} clips to {out / 'clips'}")
 
 
 def cmd_scan(seeds: range, duration: float) -> None:
     """Quick look at which seeds produce the richest matches (no video)."""
-    print("seed  kills  spin-kills  no-scopes  triples  near-misses")
+    tags = ["kill", "headshot", "spin360", "flick", "low_hp", "shutdown", "double_kill",
+            "triple_kill", "near_miss"]
+    print("seed  " + "  ".join(tags))
     for s in seeds:
         m = simulate(s, duration)
         moments = detect(m.inputs, m.events)
-        count = lambda tag: sum(tag in x.tags for x in moments)  # noqa: E731
-        print(f"{s:4d}  {count('kill'):5d}  {count('spin360'):10d}  {count('noscope'):9d}"
-              f"  {count('triple_kill'):7d}  {count('near_miss'):11d}")
+        print(f"{s:4d}  " + "  ".join(f"{sum(t in x.tags for x in moments):{len(t)}d}" for t in tags))
 
 
 def main(argv=None) -> None:
@@ -61,14 +61,15 @@ def main(argv=None) -> None:
     scan = sub.add_parser("scan", help="compare seeds without making video")
 
     for p in (run, play):
-        p.add_argument("--seed", type=int, default=3)
+        p.add_argument("--seed", type=int, default=6)
         p.add_argument("--duration", type=float, default=180.0)
-        p.add_argument("--no-video", action="store_true")
+    for p in (run, pick):
+        p.add_argument("--no-clips", action="store_true", help="skip the (slow) 3D clip rendering")
     for p in (run, play, pick):
         p.add_argument("--out", type=Path, default=None)
     for p in (run, pick):
         p.add_argument("--top", type=int, default=5)
-    pick.add_argument("--seed", type=int, default=3)
+    pick.add_argument("--seed", type=int, default=6)
     scan.add_argument("--seeds", default="1-20")
     scan.add_argument("--duration", type=float, default=180.0)
 
@@ -79,10 +80,9 @@ def main(argv=None) -> None:
         return
     out = a.out or Path("runs") / f"seed{a.seed}"
     if a.cmd in ("run", "play"):
-        cmd_play(a.seed, a.duration, out, not a.no_video)
+        cmd_play(a.seed, a.duration, out)
     if a.cmd in ("run", "pick"):
-        has_video = (out / "match.mp4").exists()
-        cmd_pick(out, a.top, has_video, a.seed)
+        cmd_pick(out, a.top, not a.no_clips, a.seed)
 
 
 if __name__ == "__main__":

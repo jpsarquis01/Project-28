@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "replay-highlights"
 version = "0.1.0"
-description = "Class project 28: find the moment worth replaying in a simulated shooter"
+description = "Class project 28: find the moment worth replaying in a simulated first-person shooter"
 requires-python = ">=3.10"
-dependencies = ["pillow>=10.1"]
+dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

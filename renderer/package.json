@@ -1,0 +1,9 @@
+{
+  "name": "replay-highlights-renderer",
+  "private": true,
+  "type": "module",
+  "description": "Renders replay clips of a recorded match with three.js in headless Chromium",
+  "dependencies": {
+    "three": "0.181.0"
+  }
+}
