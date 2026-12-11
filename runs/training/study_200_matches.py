@@ -12,11 +12,11 @@ for s in range(1,201):
     o,_=our_method(mo,180.0,5); si=simple_rule(mo,5)
     r['ours']=stats(o); r['simple']=stats(si)
     rows.append(r)
-json.dump(rows,open('/tmp/r/best200.json','w'))
+json.dump(rows,open('runs/training/study_200_matches.json','w'))
 rows.sort(key=lambda r:-r['fit'])
 for r in rows[:8]: print(r['seed'],r['fit'],r['top5'],r['players'],r['lead_changes'],r['spread'],r['tags'].get('spin360',0),r['tags'].get('triple_kill',0))
 import statistics as st
 for k in ['repeated_s','overlapping_pairs','footage_s']:
     print(k,'simple',round(st.mean(r['simple'][k] for r in rows),2),'ours',round(st.mean(r['ours'][k] for r in rows),2))
 print('seeds where simple repeats footage', sum(r['simple']['repeated_s']>0 for r in rows), 'ours', sum(r['ours']['repeated_s']>0 for r in rows))
-print('seed6 rank', [r['seed'] for r in rows].index(6)+1)
+print('seed111 rank', [r['seed'] for r in rows].index(111)+1)

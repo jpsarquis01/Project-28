@@ -36,6 +36,8 @@ RELOAD_S = 1.6
 BODY_DMG, HEAD_DMG = 25, 100
 NEAR_MISS_M = 0.45      # a shot passing this close to a head, without hitting, is a near miss
 JUMP_S, JUMP_H = 0.6, 0.55
+ROLL_S, ROLL_SPEED = 1.0, 6.0     # a combat roll: 1 s, moving sideways, body low
+ROLL_LOW = 0.5                    # hit spheres shrink to half height while rolling
 
 # Cover: (x0, z0, x1, z1, height). Low crates (1.2 m) can be shot over.
 OBSTACLES = [
@@ -63,7 +65,8 @@ COLORS = {"red": (235, 87, 87), "blue": (86, 156, 235), "green": (95, 200, 120),
 MODELS = {"red": "male", "blue": "female", "green": "male", "yellow": "female"}
 
 ANIMS = ["Idle_Loop", "Pistol_Idle_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Pistol_Shoot",
-         "Pistol_Reload", "Hit_Chest", "Hit_Head", "Death01", "Jump_Loop", "Crouch_Idle_Loop"]
+         "Pistol_Reload", "Hit_Chest", "Hit_Head", "Death01", "Jump_Loop", "Crouch_Idle_Loop",
+         "Roll"]
 A = {name: i for i, name in enumerate(ANIMS)}
 
 
@@ -76,13 +79,18 @@ class Personality:
     head_aim: float       # chance to aim at the head
     aim_error: float      # deg, standard deviation
     spin_chance: float    # chance per tick to start a 360 when a target is close
+    jump_shot: float = 0.0    # chance to jump before a shot, and shoot at the top
+    roll: float = 0.0         # chance to combat-roll away after being hurt
+    peek: float = 0.0         # chance to duck behind cover to reload or heal, then peek out
+    flank: float = 0.0        # chance to circle behind a target that is busy with someone else
 
 
 PERSONALITIES = {
-    "red": Personality("show-off", 5.0, 620, 9, 0.2, 1.1, 0.05),
-    "blue": Personality("marksman", 4.0, 380, 18, 0.3, 0.6, 0.0),
-    "green": Personality("rusher", 6.2, 560, 5, 0.08, 1.6, 0.0),
-    "yellow": Personality("anchor", 3.2, 300, 20, 0.25, 0.8, 0.0),
+    "red": Personality("show-off", 5.0, 620, 9, 0.2, 1.1, 0.07, jump_shot=0.12, roll=0.5, peek=0.2),
+    "blue": Personality("marksman", 4.0, 380, 18, 0.3, 0.6, 0.0, roll=0.3, peek=0.9),
+    "green": Personality("rusher", 6.2, 560, 5, 0.08, 1.6, 0.0, jump_shot=0.06, roll=0.6,
+                         flank=0.8),
+    "yellow": Personality("anchor", 3.2, 300, 20, 0.25, 0.8, 0.0, roll=0.2, peek=0.9),
 }
 
 
@@ -116,6 +124,22 @@ class Bot:
     last_hit_t: float = -99.0
     last_hit_head: bool = False
     speed_now: float = 0.0
+    roll_start: float = -99.0
+    roll_dir: tuple[float, float] = (0.0, 0.0)
+    want_roll: bool = False
+    want_cover: bool = False
+    cover: tuple[float, float] | None = None
+    hide_until: float = 0.0
+    threat: tuple[float, float] | None = None
+    peek_until: float = 0.0
+    flanking: bool = False
+
+    def rolling(self, t: float) -> bool:
+        return 0 <= t - self.roll_start < ROLL_S
+
+    def low(self, t: float) -> float:
+        """Height scale of the body: half while rolling."""
+        return ROLL_LOW if self.rolling(t) else 1.0
 
     @property
     def y(self) -> float:
@@ -212,11 +236,42 @@ def _eye(b: Bot, t: float):
 
 
 def _head(b: Bot, t: float):
-    return (b.x, HEAD_Y + b.jump_h(t), b.z)
+    return (b.x, HEAD_Y * b.low(t) + b.jump_h(t), b.z)
 
 
 def _chest(b: Bot, t: float):
-    return (b.x, 1.15 + b.jump_h(t), b.z)
+    return (b.x, 1.15 * b.low(t) + b.jump_h(t), b.z)
+
+
+def _cover_spots() -> list[tuple[float, float]]:
+    """Places to stand next to tall cover (containers, pillars, low walls)."""
+    out = []
+    for x0, z0, x1, z1, h in OBSTACLES:
+        if h < 2.0:
+            continue
+        cx, cz, g = (x0 + x1) / 2, (z0 + z1) / 2, 0.75
+        for px, pz in ((x0 - g, cz), (x1 + g, cz), (cx, z0 - g), (cx, z1 + g),
+                       (x0 - g, z0 - g), (x1 + g, z0 - g), (x0 - g, z1 + g), (x1 + g, z1 + g)):
+            if not _blocked(px, pz):
+                out.append((px, pz))
+    return out
+
+
+def _hidden_from(spot, threat) -> bool:
+    o = (threat[0], EYE, threat[1])
+    c = (spot[0], HEAD_Y, spot[1])
+    v = (c[0] - o[0], c[1] - o[1], c[2] - o[2])
+    dist = math.sqrt(sum(x * x for x in v)) or 1e-6
+    return _ray_world(o, tuple(x / dist for x in v)) < dist - 0.3
+
+
+def _find_cover(b: Bot, threat) -> tuple[float, float] | None:
+    best, best_d = None, 9.0
+    for spot in COVER_SPOTS:
+        d = math.hypot(spot[0] - b.x, spot[1] - b.z)
+        if d < best_d and _hidden_from(spot, threat):
+            best, best_d = spot, d
+    return best
 
 
 def _visible(a: Bot, b: Bot, t: float) -> bool:
@@ -278,11 +333,12 @@ def simulate(seed: int = 3, duration: float = 180.0,
         for b in bots:
             fire, jump, keys = False, False, ""
 
+            roll = False
             if not b.alive:
                 if t >= b.respawn_at:
                     _respawn(b, bots, rng, t)
                     m.events.append({"t": t, "type": "respawn", "player": b.name})
-                m.inputs.append(_input_row(t, b, keys, fire, jump))
+                m.inputs.append(_input_row(t, b, keys, fire, jump, roll))
                 continue
 
             # ---- reload
@@ -297,14 +353,61 @@ def simulate(seed: int = 3, duration: float = 180.0,
             target = min(seen, key=lambda o: math.hypot(o.x - b.x, o.z - b.z), default=None)
             if target is not None and target.name != b.target:
                 b.target = target.name
-                b.react_at = t + rng.uniform(0.18, 0.35)
+                # coming out of cover pre-aimed: much faster reaction
+                b.react_at = t + (rng.uniform(0.06, 0.12) if t < b.peek_until
+                                  else rng.uniform(0.18, 0.35))
                 b.aim_head = rng.random() < b.p.head_aim
+                b.flanking = rng.random() < b.p.flank
             elif target is None:
                 b.target = None
 
+            if target is not None:
+                b.threat = (target.x, target.z)
+
+            # ---- duck behind cover to reload or after taking damage, then peek out
+            just_reloading = reloading and t - (b.reload_until - RELOAD_S) < 1.5 * DT
+            needs_cover = just_reloading or b.want_cover
+            if (needs_cover and b.cover is None and b.threat is not None
+                    and rng.random() < b.p.peek):
+                spot = _find_cover(b, b.threat)
+                if spot is not None:
+                    b.cover = spot
+                    b.hide_until = max(b.reload_until, t + rng.uniform(1.2, 2.0)) \
+                        + rng.uniform(0.2, 0.6)
+            b.want_cover = False
+            if b.cover is not None and t >= b.hide_until:
+                b.cover, b.peek_until = None, t + 1.5
+                b.waypoint = b.threat           # step back out toward the enemy
+                b.target = None                 # re-acquire with the quick peek reaction
+
+            # ---- combat roll after getting hurt
+            if b.want_roll:
+                b.want_roll = False
+                if (t - b.roll_start > 4.0 and b.jump_h(t) == 0 and rng.random() < b.p.roll
+                        and b.threat is not None):
+                    ux, uz = b.threat[0] - b.x, b.threat[1] - b.z
+                    n = math.hypot(ux, uz) or 1.0
+                    side = rng.choice((-1, 1))
+                    b.roll_dir = (-uz / n * side, ux / n * side)
+                    b.roll_start, roll = t, True
+                    b.yaw = math.degrees(math.atan2(b.roll_dir[1], b.roll_dir[0])) % 360
+                    b.spin_left = 0.0
+                    _set_anim(b, "Roll", t)
+
             # ---- movement
-            mx, mz = _choose_move(b, target, rng, t)
-            speed = b.p.speed * (0.6 if reloading else 1.0)
+            if b.rolling(t):
+                mx, mz = b.roll_dir
+                speed = ROLL_SPEED
+            elif b.cover is not None:
+                dx, dz = b.cover[0] - b.x, b.cover[1] - b.z
+                n = math.hypot(dx, dz)
+                mx, mz = ((dx / n, dz / n) if n > 0.3 else (0.0, 0.0))
+                speed = b.p.speed * 1.15
+            else:
+                mx, mz = _choose_move(b, target, rng, t)
+                speed = b.p.speed * (0.6 if reloading else 1.0)
+                if b.flanking and target is not None:
+                    speed *= 1.15
             nx, nz = b.x + mx * speed * DT, b.z + mz * speed * DT
             moved = True
             if not _blocked(nx, nz):
@@ -319,7 +422,9 @@ def simulate(seed: int = 3, duration: float = 180.0,
             keys = _keys(b, mx, mz)
 
             # ---- aim
-            if b.spin_left > 0:
+            if b.rolling(t):
+                pass
+            elif b.spin_left > 0:
                 step = min(b.spin_left, 1100 * DT)
                 b.yaw = (b.yaw + b.spin_dir * step) % 360
                 b.spin_left -= step
@@ -339,6 +444,12 @@ def simulate(seed: int = 3, duration: float = 180.0,
                     turn = b.p.turn_rate * DT
                     b.yaw = (b.yaw + max(-turn, min(turn, _wrap(want_yaw - b.yaw)))) % 360
                     b.pitch += max(-turn, min(turn, want_pitch - b.pitch))
+            elif b.cover is not None and b.threat is not None:
+                # behind cover: keep the crosshair on the corner where the enemy will be
+                want_yaw, _ = _aim_angles(b, (b.threat[0], EYE, b.threat[1]), t)
+                turn = b.p.turn_rate * DT
+                b.yaw = (b.yaw + max(-turn, min(turn, _wrap(want_yaw - b.yaw)))) % 360
+                b.pitch *= 0.9
             else:
                 if b.speed_now > 0:
                     want = math.degrees(math.atan2(mz, mx)) % 360
@@ -347,10 +458,16 @@ def simulate(seed: int = 3, duration: float = 180.0,
 
             # ---- fire
             if target is not None and not reloading and b.spin_left <= 0 and t >= b.cooldown_until \
-                    and t >= b.react_at:
+                    and t >= b.react_at and not b.rolling(t):
                 point = _head(target, t) if b.aim_head else _chest(target, t)
                 want_yaw, want_pitch = _aim_angles(b, point, t)
-                if abs(_wrap(want_yaw - b.yaw)) < 4.0 and abs(want_pitch - b.pitch) < 4.0:
+                on_target = abs(_wrap(want_yaw - b.yaw)) < 4.0 and abs(want_pitch - b.pitch) < 4.0
+                if (on_target and b.jump_h(t) == 0 and t - b.jump_start > 1.5
+                        and rng.random() < b.p.jump_shot):
+                    # jump first, shoot near the top of the jump
+                    b.jump_start, jump = t, True
+                    b.cooldown_until = t + 0.22
+                elif on_target:
                     fire = True
                     b.cooldown_until = t + FIRE_COOLDOWN_S
                     b.ammo -= 1
@@ -360,7 +477,7 @@ def simulate(seed: int = 3, duration: float = 180.0,
                     _set_anim(b, "Pistol_Shoot", t)
 
             _update_anim(b, t, target is not None)
-            m.inputs.append(_input_row(t, b, keys, fire, jump))
+            m.inputs.append(_input_row(t, b, keys, fire, jump, roll))
 
         m.frames.append({
             "t": t,
@@ -381,7 +498,8 @@ def _set_anim(b: Bot, name: str, t: float) -> None:
 
 def _update_anim(b: Bot, t: float, engaged: bool) -> None:
     current = ANIMS[b.anim]
-    busy = {"Pistol_Shoot": 0.25, "Pistol_Reload": RELOAD_S, "Hit_Chest": 0.35, "Hit_Head": 0.35}
+    busy = {"Pistol_Shoot": 0.25, "Pistol_Reload": RELOAD_S, "Hit_Chest": 0.35, "Hit_Head": 0.35,
+            "Roll": ROLL_S}
     if current in busy and t - b.anim_start < busy[current]:
         return
     if b.jump_h(t) > 0:
@@ -398,10 +516,10 @@ def _update_anim(b: Bot, t: float, engaged: bool) -> None:
         _set_anim(b, want, t)
 
 
-def _input_row(t, b: Bot, keys: str, fire: bool, jump: bool) -> dict:
+def _input_row(t, b: Bot, keys: str, fire: bool, jump: bool, roll: bool = False) -> dict:
     return {"t": t, "player": b.name, "alive": b.alive, "keys": keys,
             "yaw_deg": round(b.yaw, 2), "pitch_deg": round(b.pitch, 2),
-            "fire": fire, "jump": jump}
+            "fire": fire, "jump": jump, "roll": roll}
 
 
 def _keys(b: Bot, mx: float, mz: float) -> str:
@@ -431,6 +549,13 @@ def _choose_move(b: Bot, target: Bot | None, rng, t) -> tuple[float, float]:
         if b.waypoint is None or math.hypot(b.waypoint[0] - b.x, b.waypoint[1] - b.z) < 1.0:
             b.waypoint = (rng.uniform(-21, 21), rng.uniform(-14, 14))
         dx, dz = b.waypoint[0] - b.x, b.waypoint[1] - b.z
+    elif b.flanking and target.target not in (None, b.name) \
+            and math.hypot(target.x - b.x, target.z - b.z) > 6.0:
+        # circle round to the back of a target that is fighting someone else
+        ty = math.radians(target.yaw)
+        bx, bz = target.x - math.cos(ty) * 4.5, target.z - math.sin(ty) * 4.5
+        bx, bz = max(-22.0, min(22.0, bx)), max(-14.5, min(14.5, bz))
+        dx, dz = bx - b.x, bz - b.z
     else:
         dx, dz = target.x - b.x, target.z - b.z
         dist = math.hypot(dx, dz) or 1.0
@@ -457,6 +582,8 @@ def _respawn(b: Bot, bots, rng, t) -> None:
     b.yaw, b.pitch = math.degrees(math.atan2(-b.z, -b.x)) % 360, 0.0
     b.alive, b.hp, b.ammo, b.reload_until = True, 100, MAG, 0.0
     b.spin_left, b.waypoint, b.target = 0.0, None, None
+    b.cover, b.threat, b.flanking, b.roll_start = None, None, False, -99.0
+    b.want_roll = b.want_cover = False
     b.cooldown_until = t + 0.5
     _set_anim(b, "Idle_Loop", t)
 
@@ -474,7 +601,7 @@ def _shoot(b: Bot, bots, yaw, pitch, t, m: Match, scores, shots) -> None:
         if th is not None and th < hit_t:
             hit, hit_t, head = v, th, True
         for cy, r in BODY:
-            tb = _ray_sphere(o, d, (v.x, cy + v.jump_h(t), v.z), r)
+            tb = _ray_sphere(o, d, (v.x, cy * v.low(t) + v.jump_h(t), v.z), r)
             if tb is not None and tb < hit_t:
                 hit, hit_t, head = v, tb, False
 
@@ -495,7 +622,11 @@ def _shoot(b: Bot, bots, yaw, pitch, t, m: Match, scores, shots) -> None:
     m.events.append({"t": t, "type": "hit", "player": b.name, "target": hit.name,
                      "headshot": head, "hp_left": max(0, hit.hp)})
     if hit.hp > 0:
-        _set_anim(hit, "Hit_Head" if head else "Hit_Chest", t)
+        if not hit.rolling(t):
+            _set_anim(hit, "Hit_Head" if head else "Hit_Chest", t)
+        if hit.hp <= 50:
+            hit.want_roll = hit.want_cover = True
+        hit.threat = (b.x, b.z)
         return
 
     hit.alive, hit.respawn_at, hit.hp = False, t + RESPAWN_S, 0
@@ -506,5 +637,15 @@ def _shoot(b: Bot, bots, yaw, pitch, t, m: Match, scores, shots) -> None:
     m.events.append({
         "t": t, "type": "kill", "player": b.name, "victim": hit.name, "weapon": "blaster",
         "headshot": head, "distance": round(math.dist(o, _head(hit, t)), 2),
-        "victim_streak": victim_streak, "scores": dict(scores),
+        "victim_streak": victim_streak, "from_behind": _from_behind(b, hit),
+        "scores": dict(scores),
     })
+
+
+def _from_behind(killer: Bot, victim: Bot) -> bool:
+    """The victim was looking more than 110 degrees away from the killer."""
+    to_killer = math.degrees(math.atan2(killer.z - victim.z, killer.x - victim.x))
+    return abs(_wrap(to_killer - victim.yaw)) > 110.0
+
+
+COVER_SPOTS = _cover_spots()

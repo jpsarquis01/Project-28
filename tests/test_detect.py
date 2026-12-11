@@ -1,15 +1,21 @@
 from replay_highlights.detect import detect, net_turn
 
 
-def inputs_for(player, yaws, t0=0.0):
-    return [{"t": round(t0 + i / 30, 4), "player": player, "alive": True, "keys": "",
-             "yaw_deg": a, "pitch_deg": 0.0, "fire": False, "jump": False}
-            for i, a in enumerate(yaws)]
+def inputs_for(player, yaws, t0=0.0, jump_at=None, roll_at=None):
+    rows = []
+    for i, a in enumerate(yaws):
+        t = round(t0 + i / 30, 4)
+        rows.append({"t": t, "player": player, "alive": True, "keys": "", "yaw_deg": a,
+                     "pitch_deg": 0.0, "fire": False, "jump": jump_at is not None and
+                     abs(t - jump_at) < 1e-3, "roll": roll_at is not None and abs(t - roll_at) < 1e-3})
+    return rows
 
 
-def kill(t, player="red", victim="blue", distance=10.0, streak=0, headshot=False, scores=None):
+def kill(t, player="red", victim="blue", distance=10.0, streak=0, headshot=False, scores=None,
+         behind=False):
     return {"t": t, "type": "kill", "player": player, "victim": victim, "weapon": "blaster",
             "headshot": headshot, "distance": distance, "victim_streak": streak,
+            "from_behind": behind,
             "scores": scores or {"red": 1, "blue": 0, "green": 0, "yellow": 0}}
 
 
@@ -94,3 +100,27 @@ def test_three_kills_too_slow_is_not_a_triple():
 def test_shutdown_bonus():
     moments = detect(inputs_for("red", [0] * 31), [kill(1.0, streak=3)])
     assert "shutdown" in moments[0].tags and moments[0].points == 3
+
+
+def test_mid_air_kill_needs_a_recent_jump():
+    air = detect(inputs_for("red", [0] * 31, jump_at=round(20 / 30, 4)), [kill(1.0)])[0]
+    old = detect(inputs_for("red", [0] * 31, jump_at=0.0), [kill(1.0)])[0]
+    assert "air_shot" in air.tags and air.points == 3
+    assert "air_shot" not in old.tags
+
+
+def test_spin_kill_is_not_also_counted_as_mid_air():
+    yaws = [(i * 14) % 360 for i in range(31)]
+    m = detect(inputs_for("red", yaws, jump_at=0.9), [kill(1.0)])[0]
+    assert "spin360" in m.tags and "air_shot" not in m.tags
+
+
+def test_roll_dodge_kill():
+    m = detect(inputs_for("red", [0] * 61, roll_at=1.0), [kill(2.0)])[0]
+    late = detect(inputs_for("red", [0] * 121, roll_at=1.0), [kill(3.5)])[0]
+    assert "roll" in m.tags and "roll" not in late.tags
+
+
+def test_kill_from_behind_comes_from_the_kill_event():
+    m = detect(inputs_for("red", [0] * 31), [kill(1.0, behind=True)])[0]
+    assert "behind" in m.tags and m.points == 3

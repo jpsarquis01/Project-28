@@ -20,11 +20,12 @@ cd renderer && npm install            # three.js
 npm install playwright && npx playwright install chromium   # skip if Playwright is installed globally
 cd ..
 
-python -m replay_highlights run --seed 6              # play, log, pick, render 10 clips (~12 min)
-python -m replay_highlights run --seed 6 --no-clips   # same, without video (a few seconds)
-python -m replay_highlights pick --seed 6             # re-pick and re-render from existing logs
+python -m replay_highlights run --seed 111              # play, log, pick, render 10 clips (~12 min)
+python -m replay_highlights run --seed 111 --no-clips   # same, without video (a few seconds)
+python -m replay_highlights pick --seed 111             # re-pick and re-render from existing logs
 python -m replay_highlights scan --seeds 1-20         # compare seeds, no video
-pytest                                                # 21 tests
+pytest                                                # 25 tests
+python -m replay_highlights train                      # optional: evolve the bot settings (see below)
 ```
 
 Clips are rendered on the CPU (headless Chromium with SwiftShader WebGL, about
@@ -32,12 +33,12 @@ Clips are rendered on the CPU (headless Chromium with SwiftShader WebGL, about
 just slowly. Everything is deterministic: the same seed gives the same match, the
 same picks and the same clips.
 
-Output goes to `runs/seed6/`:
+Output goes to `runs/seed111/`:
 
 | File | What it is |
 | --- | --- |
-| `inputs.jsonl` | One row per player per tick (30 ticks/s): alive, keys held (WASD), yaw, pitch, fire, jump |
-| `events.jsonl` | One row per event: hits (with headshot and HP left), kills, near misses, respawns, match start and end |
+| `inputs.jsonl` | One row per player per tick (30 ticks/s): alive, keys held (WASD), yaw, pitch, fire, jump, roll |
+| `events.jsonl` | One row per event: hits (with headshot and HP left), kills (with headshot, distance, from behind), near misses, respawns, match start and end |
 | `demo.json` | Positions, poses and shots for every tick, like a game's demo file. Only the renderer reads it, never the picker |
 | `clips/ours_01.mp4` ... | Our top 5 replay clips, each with a caption saying why it was picked |
 | `clips/simple_01.mp4` ... | The simple rule's top 5 clips |
@@ -60,6 +61,17 @@ body hit 25 damage, headshot 100), fixed random seed. Each bot has a personality
 RED is a show-off who sometimes jumps and spins 360 before a headshot, BLUE a
 marksman, GREEN a rusher, YELLOW an anchor who holds angles.
 
+The bots also have tactical moves, each with a per-personality chance:
+
+* **Corner peek**: when reloading or hurt, duck behind the nearest tall cover the
+  enemy can't see, keep the crosshair on the corner, then step out with a much
+  faster reaction time (BLUE and YELLOW do this most).
+* **Jump-shot**: jump first and shoot near the top of the jump (RED, GREEN).
+* **Combat roll**: after dropping to 50 HP or less, roll sideways out of the line
+  of fire; the body is half as tall while rolling, so shots can fly over it.
+* **Flank**: when the target is busy fighting someone else, circle round behind
+  it instead of charging straight in (GREEN).
+
 **Layer 1, move detectors** (`detect.py`), from the two logs only:
 
 | Move | Points | Detected from |
@@ -69,6 +81,9 @@ marksman, GREEN a rusher, YELLOW an anchor who holds angles.
 | 360 spin kill | +4 (so 5 total) | the killer's yaw turned 360 degrees or more in one direction in the 1 s before the kill; turns the other way cancel, so wiggling never counts |
 | Long flick | +2 | kill from 18 m or more, after the aim snapped 40 degrees or more in the last 0.3 s |
 | Low-health kill | +2 | the killer had 25 HP or less (tracked from hit and respawn events) |
+| Mid-air kill | +2 | the killer pressed jump in the 0.6 s before the kill (not on a 360 spin, which already jumps) |
+| Roll-dodge kill | +2 | the killer pressed roll in the 2 s before the kill |
+| From-behind kill | +2 | the kill event says the victim was facing more than 110 degrees away |
 | Shutdown | +2 | the victim had a streak of 3 or more |
 | Double kill | 2 | same player, 2 kills within 2 s |
 | Triple kill | 5 | same player, 3 kills within 2 s |
@@ -93,23 +108,45 @@ the top 5 raw events. No context, no merging, no suppression.
 **The clips** (`clips.py`, `renderer/`): each clip is re-rendered from the match
 recording, like a game's killcam: the killer's view (lead-in, then slow motion at
 0.3x around the shot), then a third-person orbit replay of the key moment at
-0.5x. HUD: scores, clock, kill feed, crosshair, hit marker, HP, killcam banner and
+0.5x. Shots are drawn as team-colored laser bolts with impact sparks (red for a
+headshot) and muzzle flashes. HUD: scores, clock, kill feed, crosshair, hit marker, HP, killcam banner and
 a caption bar with the reason it was picked. Sound is synthesized with numpy
 (`sound.py`) from the events: shots, hits, headshot ding, kill, near-miss whiz.
 
-## Results (seed 6)
+## Results
 
-See `runs/seed6/comparison.md`.
+**Showcase match, seed 111** (`runs/seed111/comparison.md`): our top 5 include
+RED's triple kill, GREEN's roll-dodge from-behind kill, BLUE's roll-dodge kill
+and RED's 360 spin headshot. The simple rule leaves the triple kill out: it is
+worth 5 raw points, four single kills with bonuses outrank it, and it loses the
+tie for 5th place to an earlier kill. (Seed 111 was chosen as the richest of
+seeds 1 to 120 by the same score the trainer uses.)
 
-| Measure | Simple rule | Our method |
+**200 matches, seeds 1 to 200** (`runs/training/study_200_matches.py`, about 4
+minutes, no video):
+
+| Measure, average per match | Simple rule | Our method |
 | --- | --- | --- |
-| Footage shown twice or more | 15.9 s | 0 s |
-| Pairs of clips that overlap | 5 | 0 |
-| Kinds of moves shown | 7 | 9 |
+| Footage shown twice or more | 3.6 s | 0 s |
+| Pairs of clips that overlap | 0.9 | 0 |
+| Matches with repeated footage | 127 of 200 | 0 of 200 |
 
-The simple rule spends 3 of its 5 slots on the same 10 seconds (RED's spin kills
-around 2:43 to 2:52). Our method shows that fight once, as one clip, and uses the
-other 4 slots on different parts of the match.
+## Training the bots (a negative result we kept)
+
+`python -m replay_highlights train` runs an evolution strategy (no neural
+network): each generation it makes 6 mutated copies of the bot settings (speed,
+turn rate, preferred distance, headshot chance, aim error, spin chance, each
+within +-40% of the hand-made value), plays each on 8 fresh seeds, scores the
+match by the quality of our top-5 highlights (+ player variety + lead changes -
+blowouts), and keeps the best. 20 generations = 1,120 matches, about 13 minutes.
+
+On 40 matches it had never seen, the trained bots scored 45.5 against 48.4 for
+the hand-made ones, so they were not kept (`runs/training/training.json`, from
+before the tactical moves were added). The match-to-match luck was bigger than
+anything these numbers could change; the trainer mostly kept settings that got
+lucky. Clips got better when the bots got new moves (peek, jump-shot, roll,
+flank) instead: per match, 4.1 mid-air kills, 2.4 roll-dodge kills and 7.6
+from-behind kills that did not exist before.
 
 ## Where the data and assets come from
 

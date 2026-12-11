@@ -16,6 +16,10 @@ long flick            +2      kill from 18 m or more, after the aim snapped 40 d
                               or more in the 0.3 s before it
 low-health kill       +2      the killer had 25 HP or less (tracked from hit events)
 shutdown              +2      the victim had a streak of 3 or more kills
+air shot              +2      the killer pressed jump in the 0.6 s before the kill (not
+                              counted again on a 360 spin, which already jumps)
+roll + kill           +2      the killer pressed roll (dodge) in the 2 s before the kill
+from behind           +2      the kill event says the victim was facing away
 double kill           2       same player, 2 kills within 2 s
 triple kill           5       same player, 3 kills within 2 s
 near miss             1       a shot passes within 45 cm of a head
@@ -32,6 +36,8 @@ SPIN_WINDOW_S = 1.0
 SPIN_DEG = 360.0
 FLICK_MIN_M, FLICK_DEG, FLICK_WINDOW_S = 18.0, 40.0, 0.3
 LOW_HP = 25
+AIR_WINDOW_S = 0.6
+ROLL_WINDOW_S = 2.0
 MULTI_WINDOW_S = 2.0
 
 POINTS = {
@@ -44,6 +50,9 @@ POINTS = {
     "triple_kill": 5.0,
     "shutdown": 2.0,
     "near_miss": 1.0,
+    "air_shot": 2.0,
+    "roll": 2.0,
+    "behind": 2.0,
 }
 
 # How much footage each kind of moment needs around it (before, after), seconds.
@@ -71,6 +80,7 @@ class Moment:
             "spin360": "360 spin", "headshot": "headshot", "flick": "long flick",
             "low_hp": "low-health", "shutdown": "shutdown", "double_kill": "double kill",
             "triple_kill": "triple kill", "near_miss": "near miss", "kill": "kill",
+            "air_shot": "mid-air", "roll": "roll-dodge", "behind": "from-behind",
         }
         if self.kind == "kill":
             words = [nice[t] for t in self.tags if t != "kill"]
@@ -146,6 +156,17 @@ def detect(inputs: list[dict], events: list[dict]) -> list[Moment]:
             elif e["distance"] >= FLICK_MIN_M and flick_deg(idx, e["player"], e["t"]) >= FLICK_DEG:
                 tags.append("flick")
                 pts += POINTS["flick"]
+
+            recent = idx.window(e["player"], e["t"] - ROLL_WINDOW_S, e["t"])
+            if not spun and any(r["jump"] for r in recent if r["t"] >= e["t"] - AIR_WINDOW_S):
+                tags.append("air_shot")
+                pts += POINTS["air_shot"]
+            if any(r.get("roll") for r in recent):
+                tags.append("roll")
+                pts += POINTS["roll"]
+            if e.get("from_behind"):
+                tags.append("behind")
+                pts += POINTS["behind"]
 
             if hp[e["player"]] <= LOW_HP:
                 tags.append("low_hp")
