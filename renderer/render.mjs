@@ -33,7 +33,7 @@ await page.evaluate(([d, w, h]) => window.init(d, w, h), [demo, width, height]);
 
 const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg',
   '-framerate', String(fps), '-i', '-', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
-  '-pix_fmt', 'yuv420p', outPath], { stdio: ['pipe', 'inherit', 'inherit'] });
+  '-pix_fmt', 'yuv420p', '-g', '30', '-movflags', '+faststart', outPath], { stdio: ['pipe', 'inherit', 'inherit'] });
 
 const timeline = [];
 const started = Date.now();

@@ -28,6 +28,8 @@ RENDERER = Path(__file__).resolve().parents[2] / "renderer"
 LEAD_IN_S = 4.0
 SLOW_BEFORE, SLOW_AFTER, SLOW_RATE = 0.5, 0.35, 0.3
 FOLLOW_S = 0.8
+SPIN_SLOW_BEFORE = 1.3
+RAMP_S = 0.2        # seconds of match time played at 0.6x on each side of the slow motion
 REPLAY_BEFORE, REPLAY_AFTER, REPLAY_RATE = 0.9, 0.5, 0.5
 
 ACCENT = {"ours": "#ffd34d", "simple": "#9aa3b5"}
@@ -64,19 +66,29 @@ def clip_spec(p: Pick, method: str, demo: dict, width=1280, height=720, fps=30) 
     first = m.detail.get("first_t", key)
     who = camera_player(m)
     start = max(0.0, first - LEAD_IN_S, alive_since(demo, who, first) + 0.3)
-    s0, s1 = max(start, key - SLOW_BEFORE), min(duration, key + SLOW_AFTER)
+    # a 360 spin happens up to 1.5 s before the kill: slow down before it starts,
+    # or it whips past at 37 degrees per frame and looks like a stutter
+    before = SPIN_SLOW_BEFORE if "spin360" in m.tags else SLOW_BEFORE
+    s0, s1 = max(start, key - before), min(duration, key + SLOW_AFTER)
     f1 = min(duration, s1 + FOLLOW_S)
     r0, r1 = max(0.0, key - REPLAY_BEFORE), min(duration, key + REPLAY_AFTER)
     name = "OUR METHOD" if method == "ours" else "SIMPLE RULE"
     opts = {"caption": f"#{p.rank}  {p.title}", "accent": ACCENT[method],
             "tag": f"{name}  |  {mmss(p.start)}-{mmss(p.end)}  |  score {p.score:g}"}
     segs = []
-    if s0 > start:
-        segs.append({"t0": start, "t1": s0, "rate": 1, "camera": {"mode": "pov", "player": who}})
-    segs.append({"t0": s0, "t1": s1, "rate": SLOW_RATE, "camera": {"mode": "pov", "player": who},
-                 "opts": {"slowmo": True}})
-    if f1 > s1:
-        segs.append({"t0": s1, "t1": f1, "rate": 1, "camera": {"mode": "pov", "player": who}})
+    pov = {"mode": "pov", "player": who}
+    # ease into and out of slow motion over a few frames instead of switching at once
+    ramp_in = min(RAMP_S, s0 - start)
+    if s0 - ramp_in > start:
+        segs.append({"t0": start, "t1": s0 - ramp_in, "rate": 1, "camera": pov})
+    if ramp_in > 0:
+        segs.append({"t0": s0 - ramp_in, "t1": s0, "rate": 0.6, "camera": pov})
+    segs.append({"t0": s0, "t1": s1, "rate": SLOW_RATE, "camera": pov, "opts": {"slowmo": True}})
+    ramp_out = min(RAMP_S, f1 - s1)
+    if ramp_out > 0:
+        segs.append({"t0": s1, "t1": s1 + ramp_out, "rate": 0.6, "camera": pov})
+    if f1 > s1 + ramp_out:
+        segs.append({"t0": s1 + ramp_out, "t1": f1, "rate": 1, "camera": pov})
     # the key moment once more, from outside, circling the player who made it
     segs.append({"t0": r0, "t1": r1, "rate": REPLAY_RATE,
                  "camera": {"mode": "orbit", "player": m.player, "dist": 3.6, "speed": 1.6,
@@ -106,7 +118,7 @@ def render_clip(demo_path: Path, demo: dict, events: list[dict], spec: dict, out
     wav = out.with_suffix(".wav")
     build_track(tl["t"], tl["fps"], demo, events, spec["pov"], wav)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(silent), "-i", str(wav),
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", str(out)], check=True)
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(out)], check=True)
     for f in (silent, wav, Path(str(silent) + ".timeline.json"), spec_path):
         f.unlink(missing_ok=True)
     return out

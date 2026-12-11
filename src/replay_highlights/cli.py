@@ -76,7 +76,7 @@ def main(argv=None) -> None:
                        help="trained = settings from `train` (if present), original = hand-made")
 
     for p in (run, play):
-        p.add_argument("--seed", type=int, default=111)
+        p.add_argument("--seed", type=int, default=29)
         p.add_argument("--duration", type=float, default=180.0)
     for p in (run, pick):
         p.add_argument("--no-clips", action="store_true", help="skip the (slow) 3D clip rendering")
@@ -84,7 +84,7 @@ def main(argv=None) -> None:
         p.add_argument("--out", type=Path, default=None)
     for p in (run, pick):
         p.add_argument("--top", type=int, default=5)
-    pick.add_argument("--seed", type=int, default=111)
+    pick.add_argument("--seed", type=int, default=29)
     scan.add_argument("--seeds", default="1-20")
     scan.add_argument("--duration", type=float, default=180.0)
 

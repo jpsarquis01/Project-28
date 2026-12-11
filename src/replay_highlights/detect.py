@@ -10,10 +10,10 @@ Move                  Points  How it's detected
 ====================  ======  ==============================================
 kill                  1       a kill event
 headshot              +1      the kill event says the last hit was to the head
-360 spin kill         +4      yaw turned >= 360 deg one way in the 1 s before the
+360 spin kill         +4      yaw turned >= 360 deg one way in the 1.5 s before the
                               kill (so a spin kill is worth 1 + 4 = 5)
 long flick            +2      kill from 18 m or more, after the aim snapped 40 deg
-                              or more in the 0.3 s before it
+                              or more in the 0.5 s before it
 low-health kill       +2      the killer had 25 HP or less (tracked from hit events)
 shutdown              +2      the victim had a streak of 3 or more kills
 air shot              +2      the killer pressed jump in the 0.6 s before the kill (not
@@ -32,9 +32,9 @@ import bisect
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-SPIN_WINDOW_S = 1.0
+SPIN_WINDOW_S = 1.5
 SPIN_DEG = 360.0
-FLICK_MIN_M, FLICK_DEG, FLICK_WINDOW_S = 18.0, 40.0, 0.3
+FLICK_MIN_M, FLICK_DEG, FLICK_WINDOW_S = 18.0, 40.0, 0.5
 LOW_HP = 25
 AIR_WINDOW_S = 0.6
 ROLL_WINDOW_S = 2.0

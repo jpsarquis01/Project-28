@@ -19,4 +19,4 @@ import statistics as st
 for k in ['repeated_s','overlapping_pairs','footage_s']:
     print(k,'simple',round(st.mean(r['simple'][k] for r in rows),2),'ours',round(st.mean(r['ours'][k] for r in rows),2))
 print('seeds where simple repeats footage', sum(r['simple']['repeated_s']>0 for r in rows), 'ours', sum(r['ours']['repeated_s']>0 for r in rows))
-print('seed111 rank', [r['seed'] for r in rows].index(111)+1)
+print('seed29 rank', [r['seed'] for r in rows].index(29)+1)

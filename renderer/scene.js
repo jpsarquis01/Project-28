@@ -233,10 +233,11 @@ async function buildPlayers() {
 }
 
 function poseCharacter(pl, row, t) {
-  const [x, jy, z, yaw, , , , anim, start] = row;
+  const [x, jy, z, yaw, , , , anim, start, body] = row;
+  const face = body === undefined ? yaw : body;   // body yaw differs from aim while rolling
   pl.group.position.set(x, jy, z);
   // characters face +Z; yaw 0 looks along +X
-  pl.group.rotation.y = Math.atan2(Math.cos(yaw * Math.PI / 180), Math.sin(yaw * Math.PI / 180));
+  pl.group.rotation.y = Math.atan2(Math.cos(face * Math.PI / 180), Math.sin(face * Math.PI / 180));
   const name = demo.anims[anim];
   const clip = clips[name];
   if (!clip) return;
@@ -289,7 +290,8 @@ function stateAt(t) {
     const rb = B.p[k];
     if (ra[5] !== rb[5]) return u < 0.5 ? ra : rb; // spawn/death: no blending
     return [lerp(ra[0], rb[0], u), lerp(ra[1], rb[1], u), lerp(ra[2], rb[2], u),
-      lerpAngle(ra[3], rb[3], u), lerp(ra[4], rb[4], u), ra[5], ra[6], ra[7], ra[8]];
+      lerpAngle(ra[3], rb[3], u), lerp(ra[4], rb[4], u), ra[5], ra[6], ra[7], ra[8],
+      ra[9] === undefined ? undefined : lerpAngle(ra[9], rb[9], u)];
   });
   return { rows, i, frame: A };
 }
@@ -449,6 +451,7 @@ window.init = async (demoData, width, height) => {
   return true;
 };
 
+const orbitState = { key: null, dist: 0 };
 const BOLT_SPEED = 140;   // m/s, only for the look; the game resolves hits instantly
 const boltGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true).rotateX(Math.PI / 2);
 const boltMats = {}, glowMats = {};
@@ -468,7 +471,7 @@ function glowMat(color, opacity) {
 // tiny deterministic random so debris looks the same every render
 const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
-function drawShots(t, rows) {
+function drawShots(t, rows, povName) {
   tracers.clear(); sparks.clear();
   players.forEach((pl) => { pl.muzzle.visible = false; });
   for (const s of recentShots(t, 0.7)) {
@@ -480,12 +483,14 @@ function drawShots(t, rows) {
     const dir = to.clone().sub(from).normalize();
     const age = t - s.t;
     const travel = len / BOLT_SPEED;
-    if (age < 0.05 && r[5] === 1) {   // muzzle flash on the shooter's gun
+    if (age < 0.05 && r[5] === 1 && s.from !== povName) {   // muzzle flash on the shooter's gun
       players[k].muzzle.position.copy(players[k].handGun.position).addScaledVector(dir, 0.35);
       players[k].muzzle.visible = true;
     }
     if (age <= travel) {                // the bolt in flight, with a short glowing streak
       const head = from.clone().addScaledVector(dir, Math.min(len, age * BOLT_SPEED + 0.6));
+      // a bolt flying right past the lens would fill the screen for one frame: skip it
+      if (head.distanceTo(camera.position) < 2.0) continue;
       const streak = Math.min(2.2, head.distanceTo(from));
       const bolt = new THREE.Mesh(boltGeo, boltMat(s.from));
       bolt.scale.set(1, 1, streak);
@@ -519,7 +524,6 @@ window.renderAt = (t, cam, opts = {}) => {
   const { rows } = stateAt(t);
   players.forEach((pl, k) => poseCharacter(pl, rows[k], t));
 
-  drawShots(t, rows);
 
   let pov = null;
   if (cam.mode === 'pov') {
@@ -551,10 +555,15 @@ window.renderAt = (t, cam, opts = {}) => {
     ray.set(focus, dir); ray.far = dist + 0.4;
     const hit = ray.intersectObjects(solids, false)[0];
     if (hit) dist = Math.max(1.2, hit.distance - 0.4);
+    // ease the camera in and out of cover instead of jumping (frames render in order)
+    const key = `${cam.player}@${cam.t0}`;
+    if (orbitState.key === key) dist = orbitState.dist + (dist - orbitState.dist) * (dist < orbitState.dist ? 0.6 : 0.15);
+    orbitState.key = key; orbitState.dist = dist;
     camera.position.copy(focus).addScaledVector(dir, dist);
     camera.lookAt(focus);
   }
 
+  drawShots(t, rows, pov);
   renderer.clear();
   renderer.render(scene, camera);
   drawHud(t, opts, rows, pov);

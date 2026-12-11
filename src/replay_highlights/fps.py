@@ -86,7 +86,7 @@ class Personality:
 
 
 PERSONALITIES = {
-    "red": Personality("show-off", 5.0, 620, 9, 0.2, 1.1, 0.07, jump_shot=0.12, roll=0.5, peek=0.2),
+    "red": Personality("show-off", 5.0, 620, 9, 0.2, 1.1, 0.12, jump_shot=0.12, roll=0.5, peek=0.2),
     "blue": Personality("marksman", 4.0, 380, 18, 0.3, 0.6, 0.0, roll=0.3, peek=0.9),
     "green": Personality("rusher", 6.2, 560, 5, 0.08, 1.6, 0.0, jump_shot=0.06, roll=0.6,
                          flank=0.8),
@@ -133,6 +133,13 @@ class Bot:
     threat: tuple[float, float] | None = None
     peek_until: float = 0.0
     flanking: bool = False
+    yaw_vel: float = 0.0          # deg/s, so turning speeds up and slows down smoothly
+    pitch_vel: float = 0.0
+    off_yaw: float = 0.0          # aim error, drifting slowly instead of jumping every tick
+    off_pitch: float = 0.0
+    off_goal: tuple[float, float] = (0.0, 0.0)
+    off_next: float = 0.0
+    body_yaw: float = 0.0         # which way the body faces (differs from aim during a roll)
 
     def rolling(self, t: float) -> bool:
         return 0 <= t - self.roll_start < ROLL_S
@@ -243,6 +250,33 @@ def _chest(b: Bot, t: float):
     return (b.x, 1.15 * b.low(t) + b.jump_h(t), b.z)
 
 
+def _steer(b: Bot, want_yaw: float, want_pitch: float, rate: float) -> None:
+    """Turn toward an angle like a hand on a mouse: speed up, then ease in.
+
+    The target turn speed is proportional to the remaining angle (capped at the
+    bot's turn rate) and the speed itself can only change so fast, so the view
+    never jerks from one tick to the next.
+    """
+    accel = rate * 9.0
+    err = _wrap(want_yaw - b.yaw)
+    goal = max(-rate, min(rate, err * 11.0))
+    b.yaw_vel += max(-accel * DT, min(accel * DT, goal - b.yaw_vel))
+    b.yaw = (b.yaw + b.yaw_vel * DT) % 360
+    perr = want_pitch - b.pitch
+    pgoal = max(-rate, min(rate, perr * 11.0))
+    b.pitch_vel += max(-accel * DT, min(accel * DT, pgoal - b.pitch_vel))
+    b.pitch = max(-60.0, min(60.0, b.pitch + b.pitch_vel * DT))
+
+
+def _drift_aim_error(b: Bot, rng, t: float) -> None:
+    """Aim error that wanders smoothly: a new goal every 0.25-0.5 s, eased toward."""
+    if t >= b.off_next:
+        b.off_goal = (rng.gauss(0, b.p.aim_error), rng.gauss(0, b.p.aim_error * 0.5))
+        b.off_next = t + rng.uniform(0.25, 0.5)
+    b.off_yaw += (b.off_goal[0] - b.off_yaw) * 0.2
+    b.off_pitch += (b.off_goal[1] - b.off_pitch) * 0.2
+
+
 def _cover_spots() -> list[tuple[float, float]]:
     """Places to stand next to tall cover (containers, pillars, low walls)."""
     out = []
@@ -323,6 +357,7 @@ def simulate(seed: int = 3, duration: float = 180.0,
     rng.shuffle(spawns)
     for b, (sx, sz) in zip(bots, spawns):
         b.x, b.z, b.yaw = sx, sz, rng.uniform(0, 360)
+        b.body_yaw = b.yaw
 
     m.events.append({"t": 0.0, "type": "match_start", "players": list(COLORS)})
 
@@ -390,7 +425,6 @@ def simulate(seed: int = 3, duration: float = 180.0,
                     side = rng.choice((-1, 1))
                     b.roll_dir = (-uz / n * side, ux / n * side)
                     b.roll_start, roll = t, True
-                    b.yaw = math.degrees(math.atan2(b.roll_dir[1], b.roll_dir[0])) % 360
                     b.spin_left = 0.0
                     _set_anim(b, "Roll", t)
 
@@ -422,11 +456,15 @@ def simulate(seed: int = 3, duration: float = 180.0,
             keys = _keys(b, mx, mz)
 
             # ---- aim
+            _drift_aim_error(b, rng, t)
             if b.rolling(t):
-                pass
+                if b.threat is not None:   # keep the eyes on the enemy while rolling
+                    want_yaw, _ = _aim_angles(b, (b.threat[0], EYE, b.threat[1]), t)
+                    _steer(b, want_yaw, 0.0, b.p.turn_rate)
             elif b.spin_left > 0:
                 step = min(b.spin_left, 1100 * DT)
                 b.yaw = (b.yaw + b.spin_dir * step) % 360
+                b.yaw_vel = b.spin_dir * (150.0 if b.spin_left - step <= 0 else 1100.0)
                 b.spin_left -= step
             elif target is not None and t >= b.react_at:
                 dist = math.hypot(target.x - b.x, target.z - b.z)
@@ -439,22 +477,17 @@ def simulate(seed: int = 3, duration: float = 180.0,
                 else:
                     point = _head(target, t) if b.aim_head else _chest(target, t)
                     want_yaw, want_pitch = _aim_angles(b, point, t)
-                    want_yaw += rng.gauss(0, b.p.aim_error)
-                    want_pitch += rng.gauss(0, b.p.aim_error * 0.5)
-                    turn = b.p.turn_rate * DT
-                    b.yaw = (b.yaw + max(-turn, min(turn, _wrap(want_yaw - b.yaw)))) % 360
-                    b.pitch += max(-turn, min(turn, want_pitch - b.pitch))
+                    _steer(b, want_yaw + b.off_yaw, want_pitch + b.off_pitch, b.p.turn_rate)
             elif b.cover is not None and b.threat is not None:
                 # behind cover: keep the crosshair on the corner where the enemy will be
                 want_yaw, _ = _aim_angles(b, (b.threat[0], EYE, b.threat[1]), t)
-                turn = b.p.turn_rate * DT
-                b.yaw = (b.yaw + max(-turn, min(turn, _wrap(want_yaw - b.yaw)))) % 360
-                b.pitch *= 0.9
+                _steer(b, want_yaw, 0.0, b.p.turn_rate)
             else:
                 if b.speed_now > 0:
                     want = math.degrees(math.atan2(mz, mx)) % 360
-                    b.yaw = (b.yaw + max(-6, min(6, _wrap(want - b.yaw)))) % 360
-                b.pitch *= 0.9
+                    _steer(b, want, 0.0, 180.0)
+                else:
+                    _steer(b, b.yaw, 0.0, 180.0)
 
             # ---- fire
             if target is not None and not reloading and b.spin_left <= 0 and t >= b.cooldown_until \
@@ -479,10 +512,20 @@ def simulate(seed: int = 3, duration: float = 180.0,
             _update_anim(b, t, target is not None)
             m.inputs.append(_input_row(t, b, keys, fire, jump, roll))
 
+        for b in bots:   # the body follows the aim, except while rolling
+            want = (math.degrees(math.atan2(b.roll_dir[1], b.roll_dir[0])) % 360
+                    if b.alive and b.rolling(t) else b.yaw)
+            if not b.alive:
+                pass
+            elif abs(_wrap(want - b.body_yaw)) < 1e-6:
+                b.body_yaw = want
+            else:
+                b.body_yaw = (b.body_yaw + max(-30.0, min(30.0, _wrap(want - b.body_yaw)))) % 360
         m.frames.append({
             "t": t,
             "p": [[round(b.x, 3), round(b.jump_h(t), 3), round(b.z, 3), round(b.yaw, 2),
-                   round(b.pitch, 2), int(b.alive), b.hp, b.anim, round(b.anim_start, 4)]
+                   round(b.pitch, 2), int(b.alive), b.hp, b.anim, round(b.anim_start, 4),
+                   round(b.body_yaw, 2)]
                   for b in bots],
             "shots": shots,
             "scores": dict(scores),
@@ -582,6 +625,7 @@ def _respawn(b: Bot, bots, rng, t) -> None:
     b.yaw, b.pitch = math.degrees(math.atan2(-b.z, -b.x)) % 360, 0.0
     b.alive, b.hp, b.ammo, b.reload_until = True, 100, MAG, 0.0
     b.spin_left, b.waypoint, b.target = 0.0, None, None
+    b.body_yaw, b.yaw_vel, b.pitch_vel = b.yaw, 0.0, 0.0
     b.cover, b.threat, b.flanking, b.roll_start = None, None, False, -99.0
     b.want_roll = b.want_cover = False
     b.cooldown_until = t + 0.5

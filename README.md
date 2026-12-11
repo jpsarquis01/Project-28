@@ -20,9 +20,9 @@ cd renderer && npm install            # three.js
 npm install playwright && npx playwright install chromium   # skip if Playwright is installed globally
 cd ..
 
-python -m replay_highlights run --seed 111              # play, log, pick, render 10 clips (~12 min)
-python -m replay_highlights run --seed 111 --no-clips   # same, without video (a few seconds)
-python -m replay_highlights pick --seed 111             # re-pick and re-render from existing logs
+python -m replay_highlights run --seed 29              # play, log, pick, render 10 clips (~12 min)
+python -m replay_highlights run --seed 29 --no-clips   # same, without video (a few seconds)
+python -m replay_highlights pick --seed 29             # re-pick and re-render from existing logs
 python -m replay_highlights scan --seeds 1-20         # compare seeds, no video
 pytest                                                # 25 tests
 python -m replay_highlights train                      # optional: evolve the bot settings (see below)
@@ -33,7 +33,7 @@ Clips are rendered on the CPU (headless Chromium with SwiftShader WebGL, about
 just slowly. Everything is deterministic: the same seed gives the same match, the
 same picks and the same clips.
 
-Output goes to `runs/seed111/`:
+Output goes to `runs/seed29/`:
 
 | File | What it is |
 | --- | --- |
@@ -72,14 +72,19 @@ The bots also have tactical moves, each with a per-personality chance:
 * **Flank**: when the target is busy fighting someone else, circle round behind
   it instead of charging straight in (GREEN).
 
+Aiming is smoothed like a hand on a mouse: the turn speed eases in and out
+(capped at the bot's turn rate) and the aim error drifts slowly instead of
+jumping every tick. An earlier version re-rolled the aim error every tick, and
+the first-person replays visibly shook.
+
 **Layer 1, move detectors** (`detect.py`), from the two logs only:
 
 | Move | Points | Detected from |
 | --- | --- | --- |
 | Kill | 1 | kill event |
 | Headshot | +1 | the kill's last hit was to the head |
-| 360 spin kill | +4 (so 5 total) | the killer's yaw turned 360 degrees or more in one direction in the 1 s before the kill; turns the other way cancel, so wiggling never counts |
-| Long flick | +2 | kill from 18 m or more, after the aim snapped 40 degrees or more in the last 0.3 s |
+| 360 spin kill | +4 (so 5 total) | the killer's yaw turned 360 degrees or more in one direction in the 1.5 s before the kill; turns the other way cancel, so wiggling never counts |
+| Long flick | +2 | kill from 18 m or more, after the aim snapped 40 degrees or more in the last 0.5 s |
 | Low-health kill | +2 | the killer had 25 HP or less (tracked from hit and respawn events) |
 | Mid-air kill | +2 | the killer pressed jump in the 0.6 s before the kill (not on a 360 spin, which already jumps) |
 | Roll-dodge kill | +2 | the killer pressed roll in the 2 s before the kill |
@@ -115,21 +120,21 @@ a caption bar with the reason it was picked. Sound is synthesized with numpy
 
 ## Results
 
-**Showcase match, seed 111** (`runs/seed111/comparison.md`): our top 5 include
-RED's triple kill, GREEN's roll-dodge from-behind kill, BLUE's roll-dodge kill
-and RED's 360 spin headshot. The simple rule leaves the triple kill out: it is
-worth 5 raw points, four single kills with bonuses outrank it, and it loses the
-tie for 5th place to an earlier kill. (Seed 111 was chosen as the richest of
-seeds 1 to 120 by the same score the trainer uses.)
+**Showcase match, seed 29** (`runs/seed29/comparison.md`): RED makes three
+360 spin kills. The simple rule spends 3 of its 5 slots on RED's spins (one of
+them only 5 s long, at the very start of the match). Our method keeps the best
+spin, adds YELLOW's from-behind shutdown kill, GREEN's roll-dodge kill and
+RED's roll-dodge kill, and features 3 different players instead of 2. (Seed 29
+was chosen as the richest of seeds 1 to 120 by the same score the trainer uses.)
 
 **200 matches, seeds 1 to 200** (`runs/training/study_200_matches.py`, about 4
 minutes, no video):
 
 | Measure, average per match | Simple rule | Our method |
 | --- | --- | --- |
-| Footage shown twice or more | 3.6 s | 0 s |
+| Footage shown twice or more | 3.5 s | 0 s |
 | Pairs of clips that overlap | 0.9 | 0 |
-| Matches with repeated footage | 127 of 200 | 0 of 200 |
+| Matches with repeated footage | 123 of 200 | 0 of 200 |
 
 ## Training the bots (a negative result we kept)
 
@@ -145,7 +150,7 @@ the hand-made ones, so they were not kept (`runs/training/training.json`, from
 before the tactical moves were added). The match-to-match luck was bigger than
 anything these numbers could change; the trainer mostly kept settings that got
 lucky. Clips got better when the bots got new moves (peek, jump-shot, roll,
-flank) instead: per match, 4.1 mid-air kills, 2.4 roll-dodge kills and 7.6
+flank) instead: per match, 3.2 mid-air kills, 3.3 roll-dodge kills and 5.7
 from-behind kills that did not exist before.
 
 ## Where the data and assets come from
