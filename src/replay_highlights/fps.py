@@ -255,10 +255,13 @@ def _aim_angles(a: Bot, point, t) -> tuple[float, float]:
 
 # --------------------------------------------------------------------------- simulation
 
-def simulate(seed: int = 3, duration: float = 180.0) -> Match:
+def simulate(seed: int = 3, duration: float = 180.0,
+             personalities: dict[str, Personality] | None = None) -> Match:
+    """Play one match. ``personalities`` overrides the bots' settings (see train.py)."""
     rng = random.Random(seed)
     m = Match(seed=seed, duration=duration)
-    bots = [Bot(n, PERSONALITIES[n]) for n in COLORS]
+    pers = personalities or PERSONALITIES
+    bots = [Bot(n, pers[n]) for n in COLORS]
     scores = {b.name: 0 for b in bots}
 
     spawns = SPAWNS[:]

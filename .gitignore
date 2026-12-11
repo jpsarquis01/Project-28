@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 runs/*
 !runs/seed6/
+!runs/training/
 runs/seed6/clips/*.spec.json
 runs/seed6/clips/*.silent.mp4
 runs/seed6/clips/*.wav
