@@ -156,6 +156,14 @@ actually sees across the 5 clips, so footage shown twice only counts once.
   a fairer spread of players (the busiest player drops from 2.67 to 2.34 clips)
   and moments that changed the match. This is a judgment call, not a free win.
 
+**Blind human check** (`runs/ranking/`). Numbers alone can't say which clips
+are more fun to watch, so the 10 clips are also shown to people in a shuffled
+order, labelled Clip A to J, with the caption bar (which names the picker)
+covered. Each person gives every clip 1 to 5 stars and picks a favourite.
+`blind_key.json` maps the letters back to the clips, and
+`python runs/ranking/score.py answers.txt` turns the answers into an average
+per picker and per clip. Results: still being collected.
+
 ## Write-up
 
 ### One exciting moment the system captured

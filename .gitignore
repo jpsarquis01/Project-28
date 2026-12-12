@@ -5,6 +5,7 @@ runs/*
 !runs/seed29/
 !runs/training/
 !runs/study/
+!runs/ranking/
 runs/seed29/clips/*.spec.json
 runs/seed29/clips/*.silent.mp4
 runs/seed29/clips/*.wav
