@@ -124,3 +124,13 @@ def test_roll_dodge_kill():
 def test_kill_from_behind_comes_from_the_kill_event():
     m = detect(inputs_for("red", [0] * 31), [kill(1.0, behind=True)])[0]
     assert "behind" in m.tags and m.points == 3
+
+
+def test_near_miss_only_counts_on_a_hurt_target():
+    nm = {"t": 1.0, "type": "near_miss", "player": "red", "target": "blue", "miss_m": 0.1}
+    healthy = detect(inputs_for("red", [0] * 31), [nm])
+    hurt = detect(inputs_for("red", [0] * 31),
+                  [{"t": 0.5, "type": "hit", "player": "red", "target": "blue", "headshot": False,
+                    "hp_left": 50}, nm])
+    assert not healthy
+    assert [m.kind for m in hurt] == ["near_miss"]

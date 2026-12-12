@@ -64,7 +64,7 @@
       "end": 67.1667,
       "score": 14.0,
       "player": "red",
-      "title": "RED headshot 360 spin shutdown kill on YELLOW (+8 more moments)",
+      "title": "RED headshot 360 spin shutdown kill on YELLOW (+5 more kills)",
       "reasons": [
         "base 8 (kill, headshot, spin360, shutdown)",
         "takes the lead x1.5",
@@ -77,7 +77,7 @@
       "end": 167.3333,
       "score": 11.25,
       "player": "yellow",
-      "title": "YELLOW headshot from-behind shutdown kill on BLUE (+7 more moments)",
+      "title": "YELLOW headshot from-behind shutdown kill on BLUE (+5 more kills)",
       "reasons": [
         "base 6 (kill, headshot, behind, shutdown)",
         "close race, last 30s x1.5",
@@ -86,40 +86,41 @@
     },
     {
       "rank": 3,
-      "start": 82.5667,
-      "end": 95.9333,
-      "score": 10.5,
+      "start": 77.0667,
+      "end": 88.3667,
+      "score": 10.25,
       "player": "red",
-      "title": "RED headshot 360 spin low-health kill on GREEN (+22 more moments)",
+      "title": "RED headshot 360 spin low-health kill on GREEN (+3 more kills)",
       "reasons": [
         "base 8 (kill, headshot, spin360, low_hp)",
-        "also shows RED mid-air from-behind kill on YELLOW (+half of 5)"
+        "also shows GREEN shutdown kill on YELLOW (+half of 4.5)"
       ]
     },
     {
       "rank": 4,
-      "start": 15.2,
-      "end": 25.5,
-      "score": 10.0,
-      "player": "red",
-      "title": "RED roll-dodge low-health kill on BLUE (+3 more moments)",
-      "reasons": [
-        "base 5 (kill, roll, low_hp)",
-        "takes the lead x1.5",
-        "also shows GREEN long flick from-behind kill on RED (+half of 5)"
-      ]
-    },
-    {
-      "rank": 5,
       "start": 167.8333,
-      "end": 178.5,
+      "end": 178.1,
       "score": 9.75,
       "player": "green",
-      "title": "GREEN roll-dodge low-health kill on RED (+9 more moments)",
+      "title": "GREEN roll-dodge low-health kill on RED (+2 more kills)",
       "reasons": [
         "base 5 (kill, roll, low_hp)",
         "close race, last 30s x1.5",
         "also shows RED mid-air kill on YELLOW (+half of 4.5)"
+      ]
+    },
+    {
+      "rank": 5,
+      "start": 15.2,
+      "end": 25.5,
+      "score": 8.0,
+      "player": "red",
+      "title": "RED roll-dodge low-health kill on BLUE (+3 more kills)",
+      "reasons": [
+        "base 5 (kill, roll, low_hp)",
+        "takes the lead x1.5",
+        "RED already has 2 clips x0.8",
+        "also shows GREEN long flick from-behind kill on RED (+half of 5)"
       ]
     }
   ],
@@ -145,7 +146,7 @@
     },
     "ours": {
       "clips": 5,
-      "footage_s": 54.7,
+      "footage_s": 52.3,
       "repeated_s": 0.0,
       "overlapping_pairs": 0,
       "players_featured": [
@@ -168,5 +169,12 @@
       ]
     }
   },
-  "suppressed": []
+  "suppressed": [
+    {
+      "t": 76.9333,
+      "title": "GREEN kill on RED",
+      "score": 2.0,
+      "reason": "overlaps pick #3 (RED headshot 360 spin low-health kill on GREEN (+3 more kills))"
+    }
+  ]
 }

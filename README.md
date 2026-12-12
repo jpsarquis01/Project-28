@@ -24,7 +24,8 @@ python -m replay_highlights run --seed 29              # play, log, pick, render
 python -m replay_highlights run --seed 29 --no-clips   # same, without video (a few seconds)
 python -m replay_highlights pick --seed 29             # re-pick and re-render from existing logs
 python -m replay_highlights scan --seeds 1-20         # compare seeds, no video
-pytest                                                # 25 tests
+pytest                                                # 28 tests
+python -m replay_highlights study --seeds 1-200       # ablation: 4 pickers on 200 matches (~4 min, no video)
 python -m replay_highlights train                      # optional: evolve the bot settings (see below)
 ```
 
@@ -92,13 +93,15 @@ the first-person replays visibly shook.
 | Shutdown | +2 | the victim had a streak of 3 or more |
 | Double kill | 2 | same player, 2 kills within 2 s |
 | Triple kill | 5 | same player, 3 kills within 2 s |
-| Near miss | 1 | a shot passed within 45 cm of a head |
+| Near miss | 1 | a shot passed within 45 cm of the head of a player at 50 HP or less (a near miss on a healthy player changes nothing, so it is not a moment) |
 
 Kill = 1, 360 spin kill = 5 and triple kill = 5 are the professor's example values.
 
 **Layer 2, context** (`select.py`): the same move matters more when it changes the
-match. A kill that takes the lead is worth x1.5. A kill in the last 30 s while the
-top two are within 1 point is worth x1.5.
+match. A kill (or double or triple kill) that takes the lead is worth x1.5. Any
+moment in the last 30 s while the top two are within 1 point is worth x1.5.
+A player's third clip and beyond are worth x0.8, so one hot player can't fill
+the whole reel.
 
 **Layer 3, merge and suppress** (`select.py`): moments less than 2 s apart become
 one clip (at most 14 s). A clip scores its best fully visible moment plus half of
@@ -127,14 +130,70 @@ spin, adds YELLOW's from-behind shutdown kill, GREEN's roll-dodge kill and
 RED's roll-dodge kill, and features 3 different players instead of 2. (Seed 29
 was chosen as the richest of seeds 1 to 120 by the same score the trainer uses.)
 
-**200 matches, seeds 1 to 200** (`runs/training/study_200_matches.py`, about 4
-minutes, no video):
+**Ablation over 200 matches, seeds 1 to 200** (`python -m replay_highlights
+study`, output in `runs/study/ablation.md`, about 4 minutes, no video). Each
+picker adds one idea to the one above it, so each idea's effect can be read off
+the table. Averages per match:
 
-| Measure, average per match | Simple rule | Our method |
-| --- | --- | --- |
-| Footage shown twice or more | 3.5 s | 0 s |
-| Pairs of clips that overlap | 0.9 | 0 |
-| Matches with repeated footage | 123 of 200 | 0 of 200 |
+| Picker | Repeated footage | Matches with repeats | Unique points shown | Players featured | Kinds of moves | Most clips, one player |
+| --- | --- | --- | --- | --- | --- | --- |
+| A. Simple rule (top 5 raw points) | 3.46 s | 123 of 200 | 57.7 | 2.81 | 9.2 | 2.77 |
+| B. + no overlaps | 0 s | 0 of 200 | 61.6 | 3.07 | 9.3 | 2.63 |
+| C. + merging | 0 s | 0 of 200 | 73.1 | 2.94 | 9.7 | 2.67 |
+| D. + context and repeat penalty (our method) | 0 s | 0 of 200 | 70.9 | 3.10 | 9.6 | 2.34 |
+
+"Unique points shown" adds up the raw points of every different moment a viewer
+actually sees across the 5 clips, so footage shown twice only counts once.
+
+* Suppression is what removes repeats: the simple rule shows the same seconds
+  twice in 62% of matches.
+* Merging is the biggest gain in action: one clip of a fight shows several kills,
+  so the same 5 clips show 23% more points than the simple rule.
+* Context and the repeat penalty cost 2.2 points against C, on purpose: they buy
+  a fairer spread of players (the busiest player drops from 2.67 to 2.34 clips)
+  and moments that changed the match. This is a judgment call, not a free win.
+
+## Write-up
+
+### One exciting moment the system captured
+
+**Our #1, 0:56 to 1:07 of seed 29 (`clips/ours_01.mp4`).** RED jumps, turns a
+full 360 degrees in the air and lands a headshot on YELLOW. YELLOW was on a
+3-kill streak, and the kill puts RED in the lead. Nothing in the picker knows
+RED "meant" to do a trick; it sees it from the logs alone:
+
+* `inputs.jsonl`: RED's yaw added up to more than 360 degrees in one direction
+  in the 1.5 s before the kill (+4), and RED pressed jump.
+* `events.jsonl`: the last hit was to the head (+1), and YELLOW's streak of 3
+  ended (shutdown, +2). Base 8 points.
+* Context: the score before and after the kill shows a lead change, x1.5 = 12.
+* Merging: 5 s earlier RED had already sneaked up behind GREEN for a headshot,
+  then killed BLUE. Those moments are chained into the same clip, so it earns
+  half of the best one too (+2) = 14, the top score of the match. One clip shows
+  RED's whole run: 3 kills in 6 seconds ending in the spin.
+
+The simple rule picks the same kill (8 raw points), but it has no idea that the
+next two of its picks repeat the same player doing the same trick.
+
+### One clip ranked too high
+
+**Our #5, 0:15 to 0:25, RED's roll-dodge kill on BLUE at 0:21 (score 8).** The base
+moment is ordinary (kill + roll + low health = 5). It made the top 5 because
+the kill "takes the lead", which is worth x1.5. But 21 seconds into a 3 minute
+match, the score is 3 to 2; taking the lead then means almost nothing. A human
+editor would rather show one of the bigger fights later in the match.
+The repeat penalty (RED's third clip, x0.8) pulled it down but not out.
+
+The cause is a rule that treats every lead change the same. A fix would be to
+scale the lead bonus with match time (x1.1 early, x1.5 in the last minute). We
+left it as is so the comparison stays honest: we did not tune rules on the
+showcase match to make it look good.
+
+The simple rule has a worse case in the same match: its #3 is a 5 second clip
+of RED's spin kill at 0:02. The match had only just started, so there is almost
+no lead-in and the spin is half over when the clip begins. It ranks third only
+because raw points ignore whether the footage can actually show the move. Our
+method does not pick it.
 
 ## Training the bots (a negative result we kept)
 

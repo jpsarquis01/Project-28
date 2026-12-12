@@ -22,7 +22,8 @@ roll + kill           +2      the killer pressed roll (dodge) in the 2 s before 
 from behind           +2      the kill event says the victim was facing away
 double kill           2       same player, 2 kills within 2 s
 triple kill           5       same player, 3 kills within 2 s
-near miss             1       a shot passes within 45 cm of a head
+near miss             1       a shot passes within 45 cm of the head of a player
+                              who has 50 HP or less (a close call, not chatter)
 ====================  ======  ==============================================
 """
 
@@ -36,6 +37,7 @@ SPIN_WINDOW_S = 1.5
 SPIN_DEG = 360.0
 FLICK_MIN_M, FLICK_DEG, FLICK_WINDOW_S = 18.0, 40.0, 0.5
 LOW_HP = 25
+NEAR_MISS_HP = 50    # near misses only count when the target was already hurt
 AIR_WINDOW_S = 0.6
 ROLL_WINDOW_S = 2.0
 MULTI_WINDOW_S = 2.0
@@ -134,6 +136,7 @@ def detect(inputs: list[dict], events: list[dict]) -> list[Moment]:
     moments: list[Moment] = []
     kills_by_player: dict[str, list[dict]] = defaultdict(list)
     hp: dict[str, int] = defaultdict(lambda: 100)
+    last_scores: dict | None = None
 
     for e in events:
         if e["type"] == "respawn":
@@ -178,12 +181,15 @@ def detect(inputs: list[dict], events: list[dict]) -> list[Moment]:
                 detail["victim_streak"] = e["victim_streak"]
 
             moments.append(Moment("kill", e["t"], e["player"], pts, tags, detail=detail))
+            last_scores = e["scores"]
             kills_by_player[e["player"]].append(e)
 
-        elif e["type"] == "near_miss":
+        elif e["type"] == "near_miss" and hp[e["target"]] <= NEAR_MISS_HP:
+            # only a close call matters: a shot that just missed the head of a hurt player
             moments.append(Moment("near_miss", e["t"], e["player"], POINTS["near_miss"],
                                   ["near_miss"], detail={"target": e["target"],
-                                                         "miss_m": e.get("miss_m")}))
+                                                         "miss_m": e.get("miss_m"),
+                                                         "scores": last_scores}))
 
     # multi-kills: a triple if 3 kills fit in 2 s, else a double if 2 do
     for player, ks in kills_by_player.items():

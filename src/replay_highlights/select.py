@@ -17,6 +17,7 @@ MERGE_GAP_S = 2.0
 MAX_CLIP_S = 14.0
 MIN_LEAD_S = 2.5     # a trimmed clip still needs this much lead-in before its moment
 MIN_TAIL_S = 1.5
+REPEAT_X = 0.8       # a player's 3rd (and later) clip scores x0.8, so one bot can't own the reel
 
 
 @dataclass
@@ -58,13 +59,16 @@ def _leader(scores: dict) -> str | None:
 def context_score(m: Moment, duration: float) -> tuple[float, list[str]]:
     score, why = m.points, [f"base {m.points:g} ({', '.join(m.tags)})"]
     scores = m.detail.get("scores")
-    if m.kind in ("kill", "triple_kill") and scores:
-        n_kills = 3 if m.kind == "triple_kill" else 1
+    if not scores:
+        return score, why
+    n_kills = {"kill": 1, "double_kill": 2, "triple_kill": 3}.get(m.kind, 0)
+    if n_kills:
         before = dict(scores)
         before[m.player] -= n_kills
         if _leader(scores) == m.player and _leader(before) != m.player:
             score *= LEAD_CHANGE_X
             why.append(f"takes the lead x{LEAD_CHANGE_X:g}")
+    if True:  # close and late applies to every kind of moment, near misses too
         top2 = sorted(scores.values(), reverse=True)[:2]
         if m.t >= duration - LATE_S and top2[0] - top2[1] <= 1:
             score *= CLOSE_LATE_X
@@ -116,7 +120,8 @@ def _visible(m: Moment, start: float, end: float) -> bool:
     return m.detail.get("first_t", m.t) >= start and m.t <= end
 
 
-def our_method(moments: list[Moment], duration: float, n: int = 5):
+def our_method(moments: list[Moment], duration: float, n: int = 5, *, context: bool = True,
+               merging: bool = True, repeat_penalty: bool = True):
     """Score each candidate clip by what a viewer would actually see in it.
 
     1. Context: each moment gets lead-change and close-and-late multipliers.
@@ -127,12 +132,22 @@ def our_method(moments: list[Moment], duration: float, n: int = 5):
     4. Greedy pick with overlap suppression: take the best clip; any other
        candidate that overlaps it is trimmed if its moment still has 2.5 s of
        lead-in without the overlap, otherwise dropped. Repeat.
+    5. A player's third and later clips score x0.8.
+
+    The keyword switches turn layers off one at a time for the ablation study
+    (suppression always stays on: without it this is the simple rule).
     """
-    scored = [(m, *context_score(m, duration)) for m in moments]
-    clusters = merge(scored)
+    if context:
+        scored = [(m, *context_score(m, duration)) for m in moments]
+    else:
+        scored = [(m, m.points, [f"base {m.points:g} ({', '.join(m.tags)})"]) for m in moments]
+    clusters = merge(scored) if merging else [Cluster([x]) for x in scored]
 
     def contents(start: float, end: float):
-        inside = [x for x in scored if _visible(x[0], start, end)]
+        if not merging:   # without merging a clip is credited only for its own moment
+            inside = [x for x in scored if x[0].start == start and x[0].end == end]
+        else:
+            inside = [x for x in scored if _visible(x[0], start, end)]
         return sorted(inside, key=lambda x: -x[1])
 
     def clip_score(inside) -> float:
@@ -149,22 +164,30 @@ def our_method(moments: list[Moment], duration: float, n: int = 5):
     suppressed: list[dict] = []
 
     while pool and len(picks) < n:
-        players_so_far = {p.player for p in picks}
+        players_so_far = [p.player for p in picks]
+
+        def effective(x):
+            who = x["inside"][0][0].player
+            return x["score"] * (REPEAT_X if repeat_penalty and players_so_far.count(who) >= 2 else 1)
+
         # ties: prefer a player not featured yet, then the earlier clip
-        pool.sort(key=lambda x: (-x["score"], x["inside"][0][0].player in players_so_far, x["start"]))
+        pool.sort(key=lambda x: (-effective(x), x["inside"][0][0].player in players_so_far,
+                                 x["start"]))
         c = pool.pop(0)
-        inside, score = c["inside"], c["score"]
+        inside, score = c["inside"], effective(c)
         best_m, _, best_why = inside[0]
         reasons = list(best_why)
+        if score < c["score"]:
+            reasons.append(f"{best_m.player.upper()} already has 2 clips x{REPEAT_X:g}")
         if c.get("trimmed"):
             reasons.append("trimmed to avoid repeating footage")
         if len(inside) > 1:
             runner = inside[1]
             reasons.append(f"also shows {runner[0].label()} (+half of {runner[1]:g})")
         title = best_m.label()
-        extra = len(inside) - 1
+        extra = sum(1 for x in inside[1:] if x[0].kind != "near_miss")
         if extra:
-            title += f" (+{extra} more moment{'s' if extra > 1 else ''})"
+            title += f" (+{extra} more kill{'s' if extra > 1 else ''})"
         pick = Pick(len(picks) + 1, c["start"], c["end"], round(score, 2), best_m.player, title,
                     reasons, [x[0] for x in inside])
         picks.append(pick)

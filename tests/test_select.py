@@ -49,3 +49,20 @@ def test_close_and_late_multiplier():
     late = mk(170, 1, scores={"red": 5, "blue": 5, "green": 1, "yellow": 1})
     picks, _ = our_method([late], 180, 1)
     assert picks[0].score == 1.5
+
+
+def test_a_player_third_clip_is_discounted():
+    # red has three equal clips; blue's slightly weaker clip beats red's third
+    ms = [mk(10, 5), mk(40, 5), mk(70, 5), mk(100, 4.5, player="blue")]
+    picks, _ = our_method(ms, 180, 3)
+    assert sorted(p.player for p in picks) == ["blue", "red", "red"]
+    no_pen, _ = our_method(ms, 180, 3, repeat_penalty=False)
+    assert [p.player for p in no_pen] == ["red", "red", "red"]
+
+
+def test_without_merging_each_moment_is_its_own_clip():
+    ms = [mk(10, 5), mk(11, 4), mk(100, 3)]
+    merged, _ = our_method(ms, 180, 2, context=False, repeat_penalty=False)
+    alone, _ = our_method(ms, 180, 2, context=False, merging=False, repeat_penalty=False)
+    assert merged[0].score == 7.0          # 5 + half of 4, both in one clip
+    assert alone[0].score == 5.0 and not overlaps(alone)

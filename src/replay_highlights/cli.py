@@ -14,6 +14,7 @@ from .fps import simulate
 from .logs import read_jsonl, write_jsonl
 from .select import our_method, simple_rule
 from . import train as training
+from . import study
 
 
 def bots(which: str):
@@ -65,6 +66,9 @@ def main(argv=None) -> None:
     play = sub.add_parser("play", help="only play a match and write the logs (and video)")
     pick = sub.add_parser("pick", help="only pick highlights from existing logs")
     scan = sub.add_parser("scan", help="compare seeds without making video")
+    stu = sub.add_parser("study", help="ablation: what each layer adds, over many matches")
+    stu.add_argument("--seeds", default="1-200")
+    stu.add_argument("--out", type=Path, default=Path("runs") / "study")
     tr = sub.add_parser("train", help="evolve the bots toward more exciting matches")
     tr.add_argument("--generations", type=int, default=20)
     tr.add_argument("--seeds-per-eval", type=int, default=8)
@@ -89,6 +93,10 @@ def main(argv=None) -> None:
     scan.add_argument("--duration", type=float, default=180.0)
 
     a = ap.parse_args(argv)
+    if a.cmd == "study":
+        lo, hi = (int(x) for x in a.seeds.split("-"))
+        print(f"report: {study.run(range(lo, hi + 1), a.out)}")
+        return
     if a.cmd == "train":
         lo, hi = (int(x) for x in a.test_seeds.split("-"))
         path = training.run(a.out, a.generations, a.children, range(lo, hi + 1),
