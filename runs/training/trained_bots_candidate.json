@@ -1,0 +1,56 @@
+{
+  "personalities": {
+    "red": {
+      "name": "show-off",
+      "speed": 5.591,
+      "turn_rate": 572.205,
+      "keep_dist": 5.4,
+      "head_aim": 0.268,
+      "aim_error": 0.741,
+      "spin_chance": 0.105,
+      "jump_shot": 0.12,
+      "roll": 0.5,
+      "peek": 0.2,
+      "flank": 0.0
+    },
+    "blue": {
+      "name": "marksman",
+      "speed": 2.5,
+      "turn_rate": 327.027,
+      "keep_dist": 24,
+      "head_aim": 0.42,
+      "aim_error": 0.717,
+      "spin_chance": 0.0,
+      "jump_shot": 0.0,
+      "roll": 0.3,
+      "peek": 0.9,
+      "flank": 0.0
+    },
+    "green": {
+      "name": "rusher",
+      "speed": 6.723,
+      "turn_rate": 714.069,
+      "keep_dist": 5.04,
+      "head_aim": 0.089,
+      "aim_error": 1.117,
+      "spin_chance": 0.0,
+      "jump_shot": 0.06,
+      "roll": 0.6,
+      "peek": 0.0,
+      "flank": 0.8
+    },
+    "yellow": {
+      "name": "anchor",
+      "speed": 3.563,
+      "turn_rate": 275.197,
+      "keep_dist": 23.552,
+      "head_aim": 0.279,
+      "aim_error": 0.537,
+      "spin_chance": 0.0,
+      "jump_shot": 0.0,
+      "roll": 0.2,
+      "peek": 0.9,
+      "flank": 0.0
+    }
+  }
+}

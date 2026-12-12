@@ -24,7 +24,7 @@ python -m replay_highlights run --seed 29              # play, log, pick, render
 python -m replay_highlights run --seed 29 --no-clips   # same, without video (a few seconds)
 python -m replay_highlights pick --seed 29             # re-pick and re-render from existing logs
 python -m replay_highlights scan --seeds 1-20         # compare seeds, no video
-pytest                                                # 28 tests
+pytest                                                # 30 tests
 python -m replay_highlights study --seeds 1-200       # ablation: 4 pickers on 200 matches (~4 min, no video)
 python -m replay_highlights train                      # optional: evolve the bot settings (see below)
 ```
@@ -114,9 +114,12 @@ otherwise. Ties go to a player not featured yet.
 the top 5 raw events. No context, no merging, no suppression.
 
 **The clips** (`clips.py`, `renderer/`): each clip is re-rendered from the match
-recording, like a game's killcam: the killer's view (lead-in, then slow motion at
-0.3x around the shot), then a third-person orbit replay of the key moment at
-0.5x. Shots are drawn as team-colored laser bolts with impact sparks (red for a
+recording, like a game's killcam: the killer's view over the whole window the
+picker chose (slow motion at 0.3x around the key shot), then a third-person
+orbit replay of the key moment at 0.5x. When a merged clip was credited for a
+kill the killer could not see (it happened before they spawned or after they
+died), that part is shown from a third-person camera on the player who made
+it, so every clip shows everything its score counts. Shots are drawn as team-colored laser bolts with impact sparks (red for a
 headshot) and muzzle flashes. HUD: scores, clock, kill feed, crosshair, hit marker, HP, killcam banner and
 a caption bar with the reason it was picked. Sound is synthesized with numpy
 (`sound.py`) from the events: shots, hits, headshot ding, kill, near-miss whiz.
@@ -204,13 +207,24 @@ within +-40% of the hand-made value), plays each on 8 fresh seeds, scores the
 match by the quality of our top-5 highlights (+ player variety + lead changes -
 blowouts), and keeps the best. 20 generations = 1,120 matches, about 13 minutes.
 
-On 40 matches it had never seen, the trained bots scored 45.5 against 48.4 for
-the hand-made ones, so they were not kept (`runs/training/training.json`, from
-before the tactical moves were added). The match-to-match luck was bigger than
-anything these numbers could change; the trainer mostly kept settings that got
-lucky. Clips got better when the bots got new moves (peek, jump-shot, roll,
-flank) instead: per match, 3.2 mid-air kills, 3.3 roll-dodge kills and 5.7
-from-behind kills that did not exist before.
+First run (before the tactical moves): on 40 matches it had never seen, the
+trained bots scored 45.5 against 48.4 for the hand-made ones, so they were not
+kept. The match-to-match luck was bigger than anything these numbers could
+change; the trainer mostly kept settings that got lucky.
+
+Second run (Dec 12, current game, 1,120 matches): on the same 40 unseen matches
+the trained bots scored 52.6 against 51.7, a 1.7% gain. Looking inside the
+score, the quality of the top 5 highlights did not change at all (41.75 vs
+41.74); the gain came from more lead changes (3.7 vs 2.9 per match) and more
+long flicks (1.7 vs 0.9). That is too small to trust and does not make better
+clips, so the showcase still uses the hand-made bots. The trained settings are
+saved in `runs/training/trained_bots_candidate.json`; copy that file to
+`src/replay_highlights/trained_bots.json` to play with them.
+
+What did make the clips better was giving the bots new moves (peek, jump-shot,
+roll, flank): per match, about 3 mid-air kills, 3 roll-dodge kills and 6
+from-behind kills that did not exist before. Lesson: tuning numbers can't beat
+luck in a 3 minute match; new behaviour can.
 
 ## Where the data and assets come from
 
