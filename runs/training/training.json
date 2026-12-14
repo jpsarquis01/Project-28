@@ -1,0 +1,230 @@
+{
+  "personalities": {
+    "red": {
+      "name": "show-off",
+      "speed": 5.591,
+      "turn_rate": 572.205,
+      "keep_dist": 5.4,
+      "head_aim": 0.268,
+      "aim_error": 0.741,
+      "spin_chance": 0.105,
+      "jump_shot": 0.12,
+      "roll": 0.5,
+      "peek": 0.2,
+      "flank": 0.0
+    },
+    "blue": {
+      "name": "marksman",
+      "speed": 2.5,
+      "turn_rate": 327.027,
+      "keep_dist": 24,
+      "head_aim": 0.42,
+      "aim_error": 0.717,
+      "spin_chance": 0.0,
+      "jump_shot": 0.0,
+      "roll": 0.3,
+      "peek": 0.9,
+      "flank": 0.0
+    },
+    "green": {
+      "name": "rusher",
+      "speed": 6.723,
+      "turn_rate": 714.069,
+      "keep_dist": 5.04,
+      "head_aim": 0.089,
+      "aim_error": 1.117,
+      "spin_chance": 0.0,
+      "jump_shot": 0.06,
+      "roll": 0.6,
+      "peek": 0.0,
+      "flank": 0.8
+    },
+    "yellow": {
+      "name": "anchor",
+      "speed": 3.563,
+      "turn_rate": 275.197,
+      "keep_dist": 23.552,
+      "head_aim": 0.279,
+      "aim_error": 0.537,
+      "spin_chance": 0.0,
+      "jump_shot": 0.0,
+      "roll": 0.2,
+      "peek": 0.9,
+      "flank": 0.0
+    }
+  },
+  "history": [
+    {
+      "generation": 1,
+      "matches": 56,
+      "parent": 49.83,
+      "best": 52.47
+    },
+    {
+      "generation": 2,
+      "matches": 112,
+      "parent": 45.33,
+      "best": 56.16
+    },
+    {
+      "generation": 3,
+      "matches": 168,
+      "parent": 51.34,
+      "best": 54.42
+    },
+    {
+      "generation": 4,
+      "matches": 224,
+      "parent": 49.37,
+      "best": 50.21
+    },
+    {
+      "generation": 5,
+      "matches": 280,
+      "parent": 52.98,
+      "best": 54.45
+    },
+    {
+      "generation": 6,
+      "matches": 336,
+      "parent": 50.11,
+      "best": 51.16
+    },
+    {
+      "generation": 7,
+      "matches": 392,
+      "parent": 55.21,
+      "best": 55.21
+    },
+    {
+      "generation": 8,
+      "matches": 448,
+      "parent": 50.92,
+      "best": 53.3
+    },
+    {
+      "generation": 9,
+      "matches": 504,
+      "parent": 52.14,
+      "best": 55.81
+    },
+    {
+      "generation": 10,
+      "matches": 560,
+      "parent": 46.64,
+      "best": 52.03
+    },
+    {
+      "generation": 11,
+      "matches": 616,
+      "parent": 52.0,
+      "best": 58.29
+    },
+    {
+      "generation": 12,
+      "matches": 672,
+      "parent": 52.47,
+      "best": 56.37
+    },
+    {
+      "generation": 13,
+      "matches": 728,
+      "parent": 52.99,
+      "best": 56.44
+    },
+    {
+      "generation": 14,
+      "matches": 784,
+      "parent": 54.34,
+      "best": 54.63
+    },
+    {
+      "generation": 15,
+      "matches": 840,
+      "parent": 52.34,
+      "best": 55.33
+    },
+    {
+      "generation": 16,
+      "matches": 896,
+      "parent": 55.67,
+      "best": 57.47
+    },
+    {
+      "generation": 17,
+      "matches": 952,
+      "parent": 53.75,
+      "best": 55.46
+    },
+    {
+      "generation": 18,
+      "matches": 1008,
+      "parent": 53.54,
+      "best": 53.54
+    },
+    {
+      "generation": 19,
+      "matches": 1064,
+      "parent": 49.41,
+      "best": 54.84
+    },
+    {
+      "generation": 20,
+      "matches": 1120,
+      "parent": 55.34,
+      "best": 55.97
+    }
+  ],
+  "matches_played": 1120,
+  "test_seeds": [
+    1,
+    40
+  ],
+  "test": {
+    "original": {
+      "fitness": 51.66,
+      "top5": 41.74,
+      "players": 3.05,
+      "lead_changes": 2.85,
+      "spread": 7.05,
+      "kills": 56.33,
+      "per_match": {
+        "air_shot": 2.98,
+        "behind": 6.15,
+        "double_kill": 5.15,
+        "flick": 0.93,
+        "headshot": 19.98,
+        "kill": 56.33,
+        "low_hp": 9.3,
+        "near_miss": 32.2,
+        "roll": 3.17,
+        "shutdown": 4.28,
+        "spin360": 1.7,
+        "triple_kill": 0.03
+      }
+    },
+    "trained": {
+      "fitness": 52.55,
+      "top5": 41.75,
+      "players": 3.08,
+      "lead_changes": 3.7,
+      "spread": 7.22,
+      "kills": 56.2,
+      "per_match": {
+        "air_shot": 2.95,
+        "behind": 5.97,
+        "double_kill": 5.17,
+        "flick": 1.65,
+        "headshot": 21.88,
+        "kill": 56.2,
+        "low_hp": 8.57,
+        "near_miss": 34.02,
+        "roll": 3.62,
+        "shutdown": 4.42,
+        "spin360": 1.55,
+        "triple_kill": 0.07
+      }
+    }
+  },
+  "kept": true
+}

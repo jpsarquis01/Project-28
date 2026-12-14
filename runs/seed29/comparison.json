@@ -1,0 +1,180 @@
+{
+  "seed": 29,
+  "simple": [
+    {
+      "rank": 1,
+      "start": 56.6333,
+      "end": 65.63329999999999,
+      "score": 8.0,
+      "player": "red",
+      "title": "RED headshot 360 spin shutdown kill on YELLOW",
+      "reasons": [
+        "raw points 8"
+      ]
+    },
+    {
+      "rank": 2,
+      "start": 78.9333,
+      "end": 87.9333,
+      "score": 8.0,
+      "player": "red",
+      "title": "RED headshot 360 spin low-health kill on GREEN",
+      "reasons": [
+        "raw points 8"
+      ]
+    },
+    {
+      "rank": 3,
+      "start": 0.0,
+      "end": 5.4666999999999994,
+      "score": 6.0,
+      "player": "red",
+      "title": "RED headshot 360 spin kill on GREEN",
+      "reasons": [
+        "raw points 6"
+      ]
+    },
+    {
+      "rank": 4,
+      "start": 102.1667,
+      "end": 111.1667,
+      "score": 6.0,
+      "player": "red",
+      "title": "RED headshot roll-dodge low-health kill on YELLOW",
+      "reasons": [
+        "raw points 6"
+      ]
+    },
+    {
+      "rank": 5,
+      "start": 157.4667,
+      "end": 166.4667,
+      "score": 6.0,
+      "player": "yellow",
+      "title": "YELLOW headshot from-behind shutdown kill on BLUE",
+      "reasons": [
+        "raw points 6"
+      ]
+    }
+  ],
+  "ours": [
+    {
+      "rank": 1,
+      "start": 56.6333,
+      "end": 67.1667,
+      "score": 14.0,
+      "player": "red",
+      "title": "RED headshot 360 spin shutdown kill on YELLOW (+5 more kills)",
+      "reasons": [
+        "base 8 (kill, headshot, spin360, shutdown)",
+        "takes the lead x1.5",
+        "also shows RED headshot from-behind kill on GREEN (+half of 4)"
+      ]
+    },
+    {
+      "rank": 2,
+      "start": 157.4667,
+      "end": 167.3333,
+      "score": 11.25,
+      "player": "yellow",
+      "title": "YELLOW headshot from-behind shutdown kill on BLUE (+5 more kills)",
+      "reasons": [
+        "base 6 (kill, headshot, behind, shutdown)",
+        "close race, last 30s x1.5",
+        "also shows BLUE headshot kill on GREEN (+half of 4.5)"
+      ]
+    },
+    {
+      "rank": 3,
+      "start": 77.0667,
+      "end": 88.3667,
+      "score": 10.25,
+      "player": "red",
+      "title": "RED headshot 360 spin low-health kill on GREEN (+3 more kills)",
+      "reasons": [
+        "base 8 (kill, headshot, spin360, low_hp)",
+        "also shows GREEN shutdown kill on YELLOW (+half of 4.5)"
+      ]
+    },
+    {
+      "rank": 4,
+      "start": 167.8333,
+      "end": 178.1,
+      "score": 9.75,
+      "player": "green",
+      "title": "GREEN roll-dodge low-health kill on RED (+2 more kills)",
+      "reasons": [
+        "base 5 (kill, roll, low_hp)",
+        "close race, last 30s x1.5",
+        "also shows RED mid-air kill on YELLOW (+half of 4.5)"
+      ]
+    },
+    {
+      "rank": 5,
+      "start": 15.2,
+      "end": 25.5,
+      "score": 8.0,
+      "player": "red",
+      "title": "RED roll-dodge low-health kill on BLUE (+3 more kills)",
+      "reasons": [
+        "base 5 (kill, roll, low_hp)",
+        "takes the lead x1.5",
+        "RED already has 2 clips x0.8",
+        "also shows GREEN long flick from-behind kill on RED (+half of 5)"
+      ]
+    }
+  ],
+  "stats": {
+    "simple": {
+      "clips": 5,
+      "footage_s": 41.5,
+      "repeated_s": 0.0,
+      "overlapping_pairs": 0,
+      "players_featured": [
+        "red",
+        "yellow"
+      ],
+      "moves": [
+        "behind",
+        "headshot",
+        "kill",
+        "low_hp",
+        "roll",
+        "shutdown",
+        "spin360"
+      ]
+    },
+    "ours": {
+      "clips": 5,
+      "footage_s": 52.3,
+      "repeated_s": 0.0,
+      "overlapping_pairs": 0,
+      "players_featured": [
+        "green",
+        "red",
+        "yellow"
+      ],
+      "moves": [
+        "air_shot",
+        "behind",
+        "double_kill",
+        "flick",
+        "headshot",
+        "kill",
+        "low_hp",
+        "near_miss",
+        "roll",
+        "shutdown",
+        "spin360"
+      ]
+    }
+  },
+  "suppressed": [
+    {
+      "t": 76.9333,
+      "title": "GREEN kill on RED",
+      "score": 2.0,
+      "reason": "overlaps pick #3 (RED headshot 360 spin low-health kill on GREEN (+3 more kills))"
+    }
+  ]
+}

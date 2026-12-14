@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rate the replays</title>
+<meta name="claude:search" content="A blind rating form for ten short replay clips from a simulated first-person shooter. Viewers watch clips labelled A to J, give each one to five stars and pick their favourite. It looks like a dark game lobby with video cards. Also called a highlight survey or clip poll.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#12161c;--panel:#1c222b;--line:#2c3440;--ink:#eef2f6;--dim:#a7b1bd;--acc:#ffc531;--red:#ff5a4f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:linear-gradient(135deg,#1d2a3a,#12161c 70%);border-bottom:4px solid var(--acc);padding:32px 16px 24px}
+.w{max-width:1240px;margin:0 auto;padding:0 16px}
+h1{font:700 clamp(32px,6vw,52px)/1.05 "Chakra Petch",sans-serif;margin:0 0 10px}
+header p{max-width:68ch;color:var(--dim);margin:0 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:18px;padding:24px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.card.done{border-color:var(--acc)}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px}
+.lab{font:700 22px "Chakra Petch",sans-serif}
+.stars{display:flex;gap:2px}
+.stars button{width:44px;height:44px;border:0;background:none;color:#4a5462;font-size:28px;cursor:pointer;border-radius:6px}
+.stars button.on{color:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.fav{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:14px;padding:0 12px 12px}
+.fav input{width:20px;height:20px;accent-color:var(--acc)}
+section.send{background:var(--panel);border-top:1px solid var(--line);padding:24px 0 40px}
+label.n{display:block;margin:0 0 6px;color:var(--dim)}
+input[type=text]{font-size:16px;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0e1217;color:var(--ink);width:min(100%,320px)}
+.btn{min-height:44px;padding:0 22px;border:0;border-radius:8px;background:var(--acc);color:#12161c;font:700 16px Inter,sans-serif;cursor:pointer;margin:12px 12px 0 0}
+.btn.alt{background:#2c3440;color:var(--ink)}
+#msg{margin-top:12px;color:var(--dim)}
+#code{display:none;margin-top:12px;padding:12px;background:#0e1217;border:1px dashed var(--acc);border-radius:8px;font:600 16px/1.4 ui-monospace,monospace;overflow-wrap:anywhere}
+.count{font-weight:600;color:var(--acc)}
+</style></head><body>
+<header><div class="w">
+<h1>Which replay would you share?</h1>
+<p>These are 10 short replays from a 3-minute bot match in a shooter game. A computer picked them. Watch each one and give it 1 to 5 stars: <b>5 = I'd send this to a friend</b>, 1 = boring.</p>
+<p>Then tick your single favourite. The clips are shuffled and the labels don't say who picked what, so just go with your gut. Takes about 3 minutes.</p>
+</div></header>
+<main class="w"><div class="grid" id="grid"></div></main>
+<section class="send"><div class="w">
+<p><span class="count" id="count">0 of 10 rated</span></p>
+<label class="n" for="who">Your first name (optional)</label>
+<input type="text" id="who" maxlength="40" autocomplete="given-name">
+<div><button class="btn" id="save">Send my ratings</button><button class="btn alt" id="copy">Copy my answers as text</button></div>
+<div id="msg"></div><div id="code"></div>
+</div></section>
+<script>
+{
+const L="ABCDEFGHIJ".split("");
+const st={r:{},best:""};
+const g=document.getElementById("grid");
+g.innerHTML=L.map(l=>`<div class="card" id="c${l}"><video src="clip_${l.toLowerCase()}.mp4#t=1" controls preload="metadata" playsinline></video>
+<div class="row"><span class="lab">Clip ${l}</span><div class="stars" role="radiogroup" aria-label="Stars for clip ${l}">${[1,2,3,4,5].map(n=>`<button type="button" data-l="${l}" data-n="${n}" aria-label="${n} star${n>1?"s":""}">★</button>`).join("")}</div></div>
+<label class="fav"><input type="radio" name="best" value="${l}"> My favourite</label></div>`).join("");
+const msg=document.getElementById("msg"),code=document.getElementById("code");
+function paint(){for(const l of L){const v=st.r[l]||0;document.querySelectorAll(`[data-l="${l}"]`).forEach(b=>{b.classList.toggle("on",+b.dataset.n<=v);b.setAttribute("aria-pressed",+b.dataset.n===v)});document.getElementById("c"+l).classList.toggle("done",!!v)}
+document.getElementById("count").textContent=Object.keys(st.r).length+" of 10 rated"}
+g.addEventListener("click",e=>{const b=e.target.closest("button[data-l]");if(!b)return;st.r[b.dataset.l]=+b.dataset.n;paint()});
+g.addEventListener("change",e=>{if(e.target.name==="best")st.best=e.target.value});
+function text(){return "R28 "+L.map(l=>l+(st.r[l]||0)).join(" ")+" fav "+(st.best||"-")}
+function showCode(){code.style.display="block";code.textContent=text()}
+document.getElementById("copy").addEventListener("click",async()=>{showCode();try{await navigator.clipboard.writeText(text());msg.textContent="Copied. Text it to JP."}catch(_){msg.textContent="Copy this line and text it to JP:"}});
+let db=null,uid=null;
+(async()=>{try{if(!window.claude)return;db=await claude.use("db");const u=await claude.use("user");if(u)uid=await u.id()}catch(_){db=null}})();
+document.getElementById("save").addEventListener("click",async()=>{
+ if(Object.keys(st.r).length<10){msg.textContent="Please rate all 10 clips first ("+(10-Object.keys(st.r).length)+" left).";return}
+ if(!db||!uid){msg.textContent="Saving isn't available for you here. Copy this line and text it to JP instead:";showCode();return}
+ msg.textContent="Saving...";
+ try{await db.doc("ratings/"+uid).set({ratings:{...st.r},best:st.best||"",name:document.getElementById("who").value.slice(0,40),at:new Date().toISOString()});msg.textContent="Saved. Thank you!"}
+ catch(_){msg.textContent="Couldn't save. Copy this line and text it to JP instead:";showCode()}
+});
+paint();
+}
+</script></body></html>

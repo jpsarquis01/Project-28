@@ -1,0 +1,44 @@
+{
+  "seeds": [
+    1,
+    200
+  ],
+  "summary": {
+    "A simple rule": {
+      "repeated_s": 3.46,
+      "overlapping_pairs": 0.86,
+      "unique_points": 57.65,
+      "players": 2.81,
+      "moves": 9.15,
+      "max_clips_one_player": 2.77,
+      "matches_with_repeats": 123
+    },
+    "B + suppression": {
+      "repeated_s": 0.0,
+      "overlapping_pairs": 0,
+      "unique_points": 61.63,
+      "players": 3.07,
+      "moves": 9.3,
+      "max_clips_one_player": 2.63,
+      "matches_with_repeats": 0
+    },
+    "C + merging": {
+      "repeated_s": 0.0,
+      "overlapping_pairs": 0,
+      "unique_points": 73.06,
+      "players": 2.94,
+      "moves": 9.71,
+      "max_clips_one_player": 2.67,
+      "matches_with_repeats": 0
+    },
+    "D full method": {
+      "repeated_s": 0.0,
+      "overlapping_pairs": 0,
+      "unique_points": 70.93,
+      "players": 3.1,
+      "moves": 9.63,
+      "max_clips_one_player": 2.34,
+      "matches_with_repeats": 0
+    }
+  }
+}
