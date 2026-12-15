@@ -122,7 +122,8 @@ You need Python 3.10+, Node.js 18+ and `ffmpeg`.
 
 ```bash
 pip install -e .[dev]
-cd renderer && npm install && npx playwright install chromium && cd ..
+cd renderer && npm install && cd ..                    # three.js
+npm install -g playwright && npx playwright install chromium   # the hidden browser
 
 python -m replay_highlights run --seed 29 --no-clips   # game + picks, no video (a few seconds)
 python -m replay_highlights run --seed 29              # same, plus the 10 videos (about 15 min)
