@@ -1,60 +1,51 @@
 # Find the Moment Worth Replaying
 
-VGP338-AI final project #28. A simulated 3D first-person shooter records every
+**VGP338-AI final project #28.** A simulated 3D first-person shooter records every
 player input and every game event. A selector turns those timestamps into replay
 clips (killcam, slow motion, orbit replay), ranks them, removes duplicates, and
 the result is compared with a simple rule that always takes the highest-scoring
 events.
 
+![Our #1 pick: RED's 360 spin headshot on YELLOW, in slow motion](docs/hero.jpg)
+
 The picker never looks inside the bots. It reads only the two logs the game
 writes, the same way a tool plugged into a real game (Steam Timeline, Overwolf,
 Medal) would.
 
-## How to run
+## At a glance
 
-Needs Python 3.10+, Node.js 18+, and `ffmpeg` on the PATH.
-
-```bash
-pip install -e .[dev]                 # numpy (+ pytest)
-cd renderer && npm install            # three.js
-npm install playwright && npx playwright install chromium   # skip if Playwright is installed globally
-cd ..
-
-python -m replay_highlights run --seed 29              # play, log, pick, render 10 clips (~12 min)
-python -m replay_highlights run --seed 29 --no-clips   # same, without video (a few seconds)
-python -m replay_highlights pick --seed 29             # re-pick and re-render from existing logs
-python -m replay_highlights scan --seeds 1-20         # compare seeds, no video
-pytest                                                # 30 tests
-python -m replay_highlights study --seeds 1-200       # ablation: 4 pickers on 200 matches (~4 min, no video)
-python -m replay_highlights train                      # optional: evolve the bot settings (see below)
-```
-
-Clips are rendered on the CPU (headless Chromium with SwiftShader WebGL, about
-3 to 4 frames per second at 1280x720), so it works on any machine without a GPU,
-just slowly. Everything is deterministic: the same seed gives the same match, the
-same picks and the same clips.
-
-Output goes to `runs/seed29/`:
-
-| File | What it is |
+| Part | Detail |
 | --- | --- |
-| `inputs.jsonl` | One row per player per tick (30 ticks/s): alive, keys held (WASD), yaw, pitch, fire, jump, roll |
-| `events.jsonl` | One row per event: hits (with headshot and HP left), kills (with headshot, distance, from behind), near misses, respawns, match start and end |
-| `demo.json` | Positions, poses and shots for every tick, like a game's demo file. Only the renderer reads it, never the picker |
-| `clips/ours_01.mp4` ... | Our top 5 replay clips, each with a caption saying why it was picked |
-| `clips/simple_01.mp4` ... | The simple rule's top 5 clips |
-| `comparison.md` / `.json` | Side-by-side list, overlap stats, reasons, what got suppressed |
+| **Game** | Deterministic Python FPS sim, 4 rule-based bots, 30 ticks/s, 3 min, seeded |
+| **Logs** | `inputs.jsonl` (21,600 rows per match) + `events.jsonl` (hits, kills, near misses) |
+| **Ranking** | 12 move detectors, context multipliers, clip merging, greedy overlap suppression, repeat penalty |
+| **Clips** | three.js killcams rendered in headless Chromium, ffmpeg, numpy-synthesized sound |
+| **Baseline** | Simple rule: top 5 events by raw points, same detectors |
+| **Result** | Simple rule repeats footage in 123 of 200 matches, ours in 0; +23% unique points shown |
+| **Tests** | 30 (pytest) |
+
+**Contents:** [How it works](#how-it-works) · [Results](#results) ·
+[Write-up](#write-up) · [Training the bots](#training-the-bots-a-negative-result-we-kept) ·
+[How to run](#how-to-run) · [Output files](#output-files) ·
+[Assets](#where-the-data-and-assets-come-from)
 
 ## How it works
 
+```mermaid
+flowchart LR
+    A["fps.py<br/>4 bots, 3 min"] --> B["inputs.jsonl<br/>events.jsonl"]
+    A -. demo.json .-> R
+    B --> C["Layer 1<br/>move detectors<br/>detect.py"]
+    C --> D["Layer 2<br/>context multipliers<br/>select.py"]
+    D --> E["Layer 3<br/>merge + no overlaps<br/>select.py"]
+    E --> R["three.js killcam<br/>headless Chromium"]
+    R --> F["MP4 clips + sound<br/>clips.py, sound.py"]
+    E --> G["comparison.md<br/>compare.py"]
+    B --> S["simple rule<br/>top 5 raw points"] --> G
 ```
-fps.py (4 bots, 3 min)  ->  inputs.jsonl + events.jsonl (+ demo.json)
-   -> layer 1: move detectors            detect.py   (logs only)
-   -> layer 2: context multipliers       select.py
-   -> layer 3: merge + no overlaps       select.py
-   -> clips: three.js killcam + sound    clips.py, renderer/, sound.py
-   -> side-by-side report                compare.py
-```
+
+The picker only ever reads the two logs (solid arrows from `inputs.jsonl` and
+`events.jsonl`); the demo file goes to the renderer alone (dotted arrow).
 
 **The game** (`fps.py`): a 48 x 32 m container yard with crates, pillars and low
 walls. Four bots, free-for-all, 3 minutes, blasters (10-shot magazine, reload,
@@ -233,6 +224,43 @@ What did make the clips better was giving the bots new moves (peek, jump-shot,
 roll, flank): per match, about 3 mid-air kills, 3 roll-dodge kills and 6
 from-behind kills that did not exist before. Lesson: tuning numbers can't beat
 luck in a 3 minute match; new behaviour can.
+
+## How to run
+
+Needs Python 3.10+, Node.js 18+, and `ffmpeg` on the PATH.
+
+```bash
+pip install -e .[dev]                 # numpy (+ pytest)
+cd renderer && npm install            # three.js
+npm install playwright && npx playwright install chromium   # skip if Playwright is installed globally
+cd ..
+
+python -m replay_highlights run --seed 29              # play, log, pick, render 10 clips (~12 min)
+python -m replay_highlights run --seed 29 --no-clips   # same, without video (a few seconds)
+python -m replay_highlights pick --seed 29             # re-pick and re-render from existing logs
+python -m replay_highlights scan --seeds 1-20         # compare seeds, no video
+pytest                                                # 30 tests
+python -m replay_highlights study --seeds 1-200       # ablation: 4 pickers on 200 matches (~4 min, no video)
+python -m replay_highlights train                      # optional: evolve the bot settings (see below)
+```
+
+Clips are rendered on the CPU (headless Chromium with SwiftShader WebGL, about
+3 to 4 frames per second at 1280x720), so it works on any machine without a GPU,
+just slowly. Everything is deterministic: the same seed gives the same match, the
+same picks and the same clips.
+
+## Output files
+
+Output goes to `runs/seed29/`:
+
+| File | What it is |
+| --- | --- |
+| `inputs.jsonl` | One row per player per tick (30 ticks/s): alive, keys held (WASD), yaw, pitch, fire, jump, roll |
+| `events.jsonl` | One row per event: hits (with headshot and HP left), kills (with headshot, distance, from behind), near misses, respawns, match start and end |
+| `demo.json` | Positions, poses and shots for every tick, like a game's demo file. Only the renderer reads it, never the picker |
+| `clips/ours_01.mp4` ... | Our top 5 replay clips, each with a caption saying why it was picked |
+| `clips/simple_01.mp4` ... | The simple rule's top 5 clips |
+| `comparison.md` / `.json` | Side-by-side list, overlap stats, reasons, what got suppressed |
 
 ## Where the data and assets come from
 
